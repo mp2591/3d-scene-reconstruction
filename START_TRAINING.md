@@ -115,7 +115,7 @@ The 20 hours count from the first start in that folder (kept in
 
 The script first checks the GPU and prints what the machine gives the runs:
 GPU memory, processors, shared memory. Check these. Then it trains every run
-for 50 steps in `runs/trial` (all four at once, so a lack of GPU memory
+for 50 steps under `runs/trial` (all four at once, so a lack of GPU memory
 shows here), times the four runs together, prints how long
 the rest takes for each step budget (also kept in `runs/time_estimate.txt`)
 and the budget it chose. Check, before the first runs reach 5,000 steps:

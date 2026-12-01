@@ -23,7 +23,7 @@ flowchart LR
 | Step | What it does | On an RTX 4090 |
 |---|---|---|
 | 0 | Checks that PyTorch can use the GPU; prints what the machine gives the runs | seconds |
-| 1 | A 50-step trial of every run with every stage, in `runs/trial`, so that a problem with the machine shows up early; then, once, an estimate of how long the rest takes on this machine and, with `20h`, the choice of the step budget (see "Choosing the step budget") | 15 min |
+| 1 | A 50-step trial of every run with every stage, under `runs/trial`, so that a problem with the machine shows up early; then, once, an estimate of how long the rest takes on this machine and, with `20h`, the choice of the step budget (see "Choosing the step budget") | 15 min |
 | 2 | The comparison: training every run to the step budget, scores on every view that is not a source view of each of the first 50 test scenes, speed | with `20h`, what fits in the hours left |
 
 pixelNeRF's full recipe does not fit in 20 hours: on an RTX 4090 in full
@@ -163,7 +163,8 @@ Nothing in the configs has to change for that, but these things matter:
   need about the same, so the four runs that train at once may need up to
   about 90 GB; the trial of step 1 trains them together and shows within
   minutes whether they fit. With less memory, set `parallel_runs` in the
-  suite file to what fits.
+  suite file to what fits, before the runs start training: training times
+  measured with another number of runs at once would not compare.
   A share divides the memory, but not necessarily the computing
   time: depending on how the cluster is set up, another workload placed in
   the remaining 1% takes turns on the GPU while both compute. Training then

@@ -36,7 +36,7 @@
 #      so none can fall back to the processor unnoticed. Also prints the GPU
 #      memory, processors and shared memory this machine gives the runs, and
 #      warns if the repository or the output folder is on a container's own disk.
-#   1. A short trial of every run, in <output>/trial, so that a problem with
+#   1. A short trial of every run, under <output>/trial, so that a problem with
 #      this machine shows up within minutes, not after hours. Then, once, an
 #      estimate of how long the rest takes on this machine for a few budgets
 #      (scene-recon estimate-time), kept in <output>/time_estimate.txt. To
@@ -157,29 +157,36 @@ if [ -z "$recorded_steps" ] && [ -n "$checkpoint" ]; then
 from scene_recon.checkpoints import read_checkpoint_config
 print(read_checkpoint_config(Path(sys.argv[1]))["optimization"]["decay_steps"])' "$checkpoint")
 fi
-# The comparison's runs and how many train at once, kept in the folder. A folder that an
-# older comparison (other runs) trained in is not continued: the training times of its runs,
-# measured with other runs beside them, would not compare with the new runs'.
-comparison_runs=$(python -c 'import json, sys
+# A folder where an older comparison (with other runs beside these) trained is not continued:
+# its runs' training times would not compare with the new runs'. It shows in two ways: the
+# checkpoint of a run that is not in this comparison (e.g. hiera_nerf), or trial/passed, which
+# only older versions of this script left (this one keeps its trials in trial/<code>/).
+other_list=$(python -c 'import sys
+from scene_recon.run_files import RunFiles
 from scene_recon.suite import load_suite
-suite = load_suite(sys.argv[1])
-print(json.dumps({"runs": list(suite.runs), "parallel_runs": suite.parallel_runs}, sort_keys=True))' \
-    "$comparison" | tr -d '\r')
-runs_file="$output/comparison_runs.json"
-if [ -n "$recorded_steps" ] && [ "$(tr -d '\r' 2> /dev/null < "$runs_file" || true)" != "$comparison_runs" ]; then
-    if [ -n "$checkpoint" ]; then
-        echo "$output holds an older comparison, with other runs ($checkpoint)." >&2
-        echo "Its training times would not compare with the new runs'. Start in a new output folder:" >&2
-        echo "  bash scripts/run_comparison.sh ${output%/}_new $asked" >&2
-        exit 1
-    fi
-    echo "$output was started for an older comparison, but none of its runs trained here:"
-    echo "its budget ($recorded_steps steps per run) is dropped and chosen again."
-    rm -f "$budget_file"
+suite = load_suite(sys.argv[1], overrides=sys.argv[2:])
+runs = {config.run_dir for config in suite.runs.values()}
+for path in sorted(suite.directory.rglob("last.pt")):
+    run_dir = path.parent.parent
+    if run_dir not in runs and RunFiles(run_dir).checkpoint == path:
+        print(path)' "$comparison" "${settings[@]}")
+mapfile -t others < <(printf '%s' "$other_list" | tr -d '\r')
+older_trial="$output/trial/passed"
+if [ -n "${others[0]:-}" ] || { [ -e "$older_trial" ] && [ -n "$checkpoint" ]; }; then
+    echo "$output holds an older comparison, which trained here (${others[0]:-$checkpoint})." >&2
+    echo "Its runs' training times, measured with other runs beside them, would not compare with the" >&2
+    echo "new runs'. Start in a new output folder:" >&2
+    echo "  bash scripts/run_comparison.sh ${output%/}_new $asked" >&2
+    exit 1
+fi
+if [ -e "$older_trial" ]; then
+    echo "$output was started for an older comparison, but none of its runs trained here: its budget"
+    echo "and its start time are dropped, so the hours count from now."
+    date +%s > "$started_file"   # first: a stop in between leaves the marker, to do it all again
+    rm -f "$budget_file" "$older_trial"
     file_steps=""
     recorded_steps=""
 fi
-printf '%s\n' "$comparison_runs" > "$runs_file"
 started_steps=${recorded_steps:-$suite_steps}
 steps=${asked_steps:-$started_steps}
 # With HOURSh, the budget is chosen after the runs are timed (step 1), unless this folder has one.
