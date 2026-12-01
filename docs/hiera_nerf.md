@@ -41,11 +41,15 @@ curl --fail -L -o weights/download.part https://dl.fbaipublicfiles.com/hiera/mae
 (`--fail` and the temporary name keep an error page from replacing a good file.)
 
 The `state_dict()` of the `timm` Hiera-T loads as well: it uses the same
-parameter names. Entries the encoder does not have (stage 4, the
-classification head, the MAE decoder) are ignored; a missing or wrongly
-shaped entry stops the run with an explanation.
+parameter names. Entries the encoder does not have (the classification
+head, the MAE decoder) are ignored; a missing or wrongly shaped entry stops
+the run with an explanation. All four stages are pretrained in these files,
+so the fourth stage starts from the weights too.
 
-Use a complete file, as above. The first ten blocks of Hiera-S have the same
+Use a complete file, as above. With all four stages built, a file of
+another Hiera variant fails the shape check, and a file with more blocks
+than the encoder is refused. With only three stages built
+(`stage_depths: [1, 2, 7]`), the first ten blocks of Hiera-S have the same
 shapes as Hiera-T's, so the encoder tells the two apart by block 10, the
 first block of Hiera-T's fourth stage: its attention must have the fourth
 stage's width (Hiera-S continues its third stage there). A file with block 10
@@ -77,8 +81,22 @@ download, cached after the first time.)
 | Stage 1 (1 block) | Attention within mask units: 8x8 tokens = 32x32 pixels. 96 channels, 1/4 resolution. |
 | Stage 2 (2 blocks) | Queries max-pooled 2x2; attention within mask units. 192 channels, 1/8. |
 | Stage 3 (7 blocks) | Pooled again. The first block, which pools, still attends within mask units (as in the official code, the kind of attention changes one block after the stage); the other six attend globally. 384 channels, 1/16. |
-| Stage 4 | Not built: its output is not used. |
-| Fuse (adapter) | Stage 2 and 3 outputs resized bilinearly to the 1/4 grid, stacked with stage 1 (672 channels), 1x1 convolution to `num_features`. |
+| Stage 4 (2 blocks) | Pooled again; global attention. 768 channels, 1/32 (4x4 on a 128x128 image). Half of Hiera-T's weights: its most abstract, whole-image features. |
+| Fuse (adapter) | Stage 2, 3 and 4 outputs resized bilinearly to the 1/4 grid, stacked with stage 1 (1,440 channels), 1x1 convolution to `num_features`. |
+
+`stage_depths: [1, 2, 7]` builds only stages 1 to 3 (stacked to 672
+channels), the encoder of the first HieraNeRF version, for comparing the
+model with and without the fourth stage.
+
+Parameters with the defaults (`width: 128`, `num_features: 256`), next to
+the ConvNeXt V2 model it is compared with:
+
+| Model | Encoder backbone | Adapter | Bridge + decoder | Total |
+|---|---|---|---|---|
+| `hiera_nerf`, four stages | 27,139,680 | 368,896 | 1,194,244 | 28,702,820 |
+| `hiera_nerf`, three stages | 13,553,760 | 172,288 | 1,194,244 | 14,920,292 |
+| `hiera_mlp` | 27,139,680 | 368,896 | 2,781,700 | 30,290,276 |
+| `convnextv2_mlp` | 27,864,960 | 368,896 | 2,781,700 | 31,015,556 |
 
 The network is a re-implementation with the module names of the official
 code. It follows the official code's token order ("unrolling"), which makes

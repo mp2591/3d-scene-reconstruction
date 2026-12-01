@@ -33,6 +33,9 @@ from scene_recon.training import Trainer
 
 CONFIG_DIR = Path(__file__).parent.parent / "configs"
 
+THREE_STAGES = (1, 2, 7)
+"""Hiera-T without its fourth stage: the encoder of the first HieraNeRF version."""
+
 
 @pytest.fixture
 def hiera_config(tmp_path: Path) -> Config:
@@ -94,22 +97,116 @@ def test_mask_units_are_squares_of_8x8_tokens():
 # ------------------------------------------------------------------ encoder
 
 
-def test_backbone_has_the_first_three_stages_of_hiera_t():
+def test_backbone_has_the_four_stages_of_hiera_t():
     backbone = HieraBackbone()
+    assert backbone.stage_channels == [96, 192, 384, 768]
+    assert len(backbone.blocks) == 1 + 2 + 7 + 2
+    assert [block.attn.heads for block in backbone.blocks] == [1, 2, 2, 4, 4, 4, 4, 4, 4, 4, 8, 8]
+    # Mask-unit attention in stages 1 and 2 and in the first (pooling) block of stage 3, as in the official code.
+    assert [block.attn.use_mask_unit_attn for block in backbone.blocks] == [True] * 4 + [False] * 8
+
+
+def test_three_stage_depths_build_hiera_t_without_its_fourth_stage():
+    backbone = HieraBackbone(stage_depths=THREE_STAGES)
     assert backbone.stage_channels == [96, 192, 384]
     assert len(backbone.blocks) == 1 + 2 + 7
     assert [block.attn.heads for block in backbone.blocks] == [1, 2, 2, 4, 4, 4, 4, 4, 4, 4]
 
 
-def test_backbone_stage_outputs_have_a_quarter_an_eighth_and_a_sixteenth_of_the_size():
+def test_the_fourth_stage_holds_half_of_hiera_t():
+    def count(module: nn.Module) -> int:
+        return sum(parameter.numel() for parameter in module.parameters())
+
+    # Hiera-T's published 28M parameters include the classification head (0.77M), which is not built.
+    assert count(HieraBackbone()) == 27_139_680
+    assert count(HieraBackbone(stage_depths=THREE_STAGES)) == 13_553_760
+
+
+@pytest.mark.parametrize("stage_depths", [(1, 2), (1, 2, 7, 2, 1), (1, 0, 7, 2)])
+def test_stage_depths_must_be_three_or_four_stages_of_at_least_one_block(stage_depths: tuple):
+    with pytest.raises(ConfigError, match="stage_depths"):
+        HieraBackbone(stage_depths=stage_depths)
+
+
+def test_backbone_stage_outputs_have_a_quarter_to_a_thirty_second_of_the_size():
     outputs = HieraBackbone()(torch.rand(2, 3, 64, 96))
-    assert [tuple(output.shape) for output in outputs] == [(2, 96, 16, 24), (2, 192, 8, 12), (2, 384, 4, 6)]
+    assert [tuple(output.shape) for output in outputs] == [
+        (2, 96, 16, 24),
+        (2, 192, 8, 12),
+        (2, 384, 4, 6),
+        (2, 768, 2, 3),
+    ]
+
+
+def test_the_fourth_stage_works_on_the_smallest_image_a_single_mask_unit():
+    outputs = HieraBackbone()(torch.rand(1, 3, 32, 32))
+    assert [tuple(output.shape[-2:]) for output in outputs] == [(8, 8), (4, 4), (2, 2), (1, 1)]
+
+
+def test_the_three_stage_backbone_gives_the_first_three_outputs_of_the_four_stage_one():
+    four = HieraBackbone()
+    three = HieraBackbone(stage_depths=THREE_STAGES)
+    three.load_state_dict({key: value for key, value in four.state_dict().items() if key in three.state_dict()})
+    images = torch.rand(2, 3, 64, 64)
+
+    with torch.no_grad():
+        for from_three, from_four in zip(three(images), four(images)[:3], strict=True):
+            torch.testing.assert_close(from_three, from_four)
 
 
 def test_encoder_fuses_the_stages_into_one_map_at_a_quarter_of_the_size():
     encoder = HieraEncoder(weights=None, num_features=16)
+    assert encoder.adapter.in_channels == 96 + 192 + 384 + 768
+    assert encoder(torch.rand(2, 3, 64, 96)).shape == (2, 16, 16, 24)
+
+
+def test_three_stage_encoder_fuses_672_channels():
+    encoder = HieraEncoder(weights=None, num_features=16, stage_depths=THREE_STAGES)
     assert encoder.adapter.in_channels == 96 + 192 + 384
     assert encoder(torch.rand(2, 3, 64, 96)).shape == (2, 16, 16, 24)
+
+
+def test_the_fourth_stage_changes_the_features():
+    encoder = HieraEncoder(weights=None, num_features=16).eval()
+    images = torch.rand(1, 3, 64, 64)
+    with torch.no_grad():
+        before = encoder(images)
+        encoder.backbone.blocks[-1].mlp.fc2.bias.add_(1.0)
+        after = encoder(images)
+    assert not torch.allclose(before, after)
+
+
+def test_the_full_official_checkpoint_loads_into_all_four_stages(tmp_path: Path):
+    source = HieraBackbone()
+    state = dict(source.state_dict())
+    state["norm.weight"] = torch.ones(768)  # final norm and classification head: not built
+    state["head.projection.weight"] = torch.zeros(1000, 768)
+    state["decoder_blocks.0.norm1.weight"] = torch.ones(512)  # the MAE decoder: not built
+    path = tmp_path / "hiera.pth"
+    torch.save({"model_state": state, "epoch": 400}, path)
+
+    encoder = HieraEncoder(weights=str(path), num_features=16)
+
+    for name, value in source.state_dict().items():
+        assert torch.equal(encoder.backbone.state_dict()[name], value), name
+
+
+def test_weights_with_more_blocks_than_four_stages_are_refused(tmp_path: Path):
+    state = dict(HieraBackbone().state_dict())
+    state.update({key.replace("blocks.11.", "blocks.12.", 1): value for key, value in state.items() if key.startswith("blocks.11.")})
+    path = tmp_path / "hiera_longer.pth"
+    torch.save(state, path)
+
+    with pytest.raises(ConfigError, match="fourth stage is longer"):
+        HieraEncoder(weights=str(path))
+
+
+def test_weights_without_the_fourth_stage_do_not_load_into_four_stages(tmp_path: Path):
+    path = tmp_path / "hiera_three_stages.pth"
+    torch.save(HieraBackbone(stage_depths=THREE_STAGES).state_dict(), path)
+
+    with pytest.raises(ConfigError, match="lack .* entries"):
+        HieraEncoder(weights=str(path))
 
 
 def test_encoder_rejects_images_that_are_not_whole_mask_units():
@@ -138,30 +235,30 @@ def test_a_stochastic_depth_rate_just_below_1_stays_below_1_in_every_block():
     assert rates and max(rates) < 1.0
 
 
-def test_official_checkpoint_loads_and_unused_entries_are_ignored(tmp_path: Path):
-    source = HieraBackbone()
+def test_a_three_stage_encoder_loads_an_official_checkpoint_and_ignores_stage_4(tmp_path: Path):
+    source = HieraBackbone(stage_depths=THREE_STAGES)
     state = dict(source.state_dict())
-    # Stage 4, not built. Hiera-T's block 10 starts it: twice the channels (768), and a projection.
+    # Stage 4, not built with three stages. Hiera-T's block 10 starts it: twice the channels (768), and a projection.
     state["blocks.10.attn.qkv.weight"] = torch.zeros(3 * 768, 384)
     state["blocks.10.proj.weight"] = torch.zeros(768, 384)
     state["head.projection.weight"] = torch.zeros(1)  # classification head
     path = tmp_path / "hiera.pth"
     torch.save({"model_state": state, "epoch": 400}, path)
 
-    encoder = HieraEncoder(weights=str(path), num_features=16)
+    encoder = HieraEncoder(weights=str(path), stage_depths=THREE_STAGES, num_features=16)
 
     for name, value in source.state_dict().items():
         assert torch.equal(encoder.backbone.state_dict()[name], value), name
 
 
 def test_checkpoint_missing_entries_is_a_config_error(tmp_path: Path):
-    state = dict(HieraBackbone().state_dict())
+    state = dict(HieraBackbone(stage_depths=THREE_STAGES).state_dict())
     del state["blocks.9.mlp.fc2.weight"]
     path = tmp_path / "hiera.pth"
     torch.save(state, path)
 
     with pytest.raises(ConfigError, match="lack 1 entries"):
-        HieraEncoder(weights=str(path))
+        HieraEncoder(weights=str(path), stage_depths=THREE_STAGES)
 
 
 def test_missing_checkpoint_file_is_a_config_error(tmp_path: Path):
@@ -173,33 +270,33 @@ def test_weights_of_a_hiera_with_a_longer_third_stage_are_rejected(tmp_path: Pat
     # Hiera-S has the same first ten blocks as Hiera-T, with the same shapes, but
     # its block 10 continues the third stage (no projection) where Hiera-T's
     # starts the fourth. Loading it would silently train a truncated Hiera-S.
-    state = dict(HieraBackbone().state_dict())
+    state = dict(HieraBackbone(stage_depths=THREE_STAGES).state_dict())
     state.update({key.replace("blocks.9.", "blocks.10.", 1): value for key, value in state.items() if key.startswith("blocks.9.")})
     path = tmp_path / "hiera_small.pth"
     torch.save(state, path)
 
     with pytest.raises(ConfigError, match="third stage"):
-        HieraEncoder(weights=str(path))
+        HieraEncoder(weights=str(path), stage_depths=THREE_STAGES)
 
 
 def test_weights_whose_next_block_widens_load_without_its_projection(tmp_path: Path):
     # A partial export: block 10's projection is missing, but its attention has the
     # width of the fourth stage (3 x 768 outputs from 384 inputs), so it starts that stage.
-    state = dict(HieraBackbone().state_dict())
+    state = dict(HieraBackbone(stage_depths=THREE_STAGES).state_dict())
     state["blocks.10.attn.qkv.weight"] = torch.zeros(3 * 768, 384)
     path = tmp_path / "hiera.pth"
     torch.save(state, path)
 
-    HieraEncoder(weights=str(path), num_features=16)
+    HieraEncoder(weights=str(path), stage_depths=THREE_STAGES, num_features=16)
 
 
 def test_weights_whose_next_block_shows_its_width_by_the_attention_bias_load(tmp_path: Path):
-    state = dict(HieraBackbone().state_dict())
+    state = dict(HieraBackbone(stage_depths=THREE_STAGES).state_dict())
     state["blocks.10.attn.qkv.bias"] = torch.zeros(3 * 768)  # the fourth stage's width; the weight is missing
     path = tmp_path / "hiera.pth"
     torch.save(state, path)
 
-    HieraEncoder(weights=str(path), num_features=16)
+    HieraEncoder(weights=str(path), stage_depths=THREE_STAGES, num_features=16)
 
 
 @pytest.mark.parametrize(
@@ -225,12 +322,12 @@ def test_weights_whose_next_block_shows_its_width_by_the_attention_bias_load(tmp
     ],
 )
 def test_weights_that_do_not_show_where_the_third_stage_ends_are_refused(later_entries: dict, tmp_path: Path):
-    state = {**HieraBackbone().state_dict(), **later_entries}
+    state = {**HieraBackbone(stage_depths=THREE_STAGES).state_dict(), **later_entries}
     path = tmp_path / "hiera.pth"
     torch.save(state, path)
 
     with pytest.raises(ConfigError, match="does not show whether"):
-        HieraEncoder(weights=str(path))
+        HieraEncoder(weights=str(path), stage_depths=THREE_STAGES)
 
 
 def test_the_refusal_asks_for_weights_matching_the_configured_hiera(tmp_path: Path):
@@ -247,13 +344,13 @@ def test_the_refusal_asks_for_weights_matching_the_configured_hiera(tmp_path: Pa
 def test_weights_of_another_width_report_the_shape_mismatch_first(tmp_path: Path):
     # Complete Hiera-T weights loaded into an encoder with the wrong embed_dim: the
     # error must point at the setting, not claim a longer third stage.
-    state = dict(HieraBackbone().state_dict())
+    state = dict(HieraBackbone(stage_depths=THREE_STAGES).state_dict())
     state["blocks.10.attn.qkv.weight"] = torch.zeros(3 * 768, 384)
     path = tmp_path / "hiera.pth"
     torch.save(state, path)
 
     with pytest.raises(ConfigError, match="do not fit the encoder's shape.*embed_dim"):
-        HieraEncoder(weights=str(path), embed_dim=64)
+        HieraEncoder(weights=str(path), stage_depths=THREE_STAGES, embed_dim=64)
 
 
 def test_a_weights_file_that_is_not_a_state_dict_is_a_config_error(tmp_path: Path):

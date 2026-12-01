@@ -16,7 +16,7 @@ model:
     # The shape of Hiera-T, which the weights must match.
     embed_dim: 96
     num_heads: 1
-    stage_depths: [1, 2, 7]
+    stage_depths: [1, 2, 7, 2]   # all four stages; [1, 2, 7] leaves out the fourth
     mlp_ratio: 4.0
     pretrain_image_size: 224
     drop_path_rate: 0.0
