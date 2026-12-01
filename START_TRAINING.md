@@ -101,9 +101,11 @@ Without tmux:
 nohup bash scripts/run_comparison.sh runs 20h > /dev/null 2>&1 &
 ```
 
-`runs` is the output folder. **It must be new**: in a folder that holds an
-older comparison, the runs cannot continue, and a folder that already has a
-step budget keeps it and ignores `20h`. If `runs` exists, use another name,
+`runs` is the output folder. **It must be new**: a folder that already has
+a step budget keeps it and ignores `20h`, and runs an older comparison
+finished there would be kept, so their training times would come from
+another machine load (three runs at once, not four) and not compare with
+the new runs'. If `runs` exists, use another name,
 for example `bash scripts/run_comparison.sh runs20 20h`, and read `runs20`
 for `runs` below. Everything is also written to `runs/run_comparison.log`.
 The 20 hours count from the first start in that folder (kept in

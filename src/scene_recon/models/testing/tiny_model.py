@@ -85,8 +85,8 @@ class TinyPixelAlignedNeRF(ReconstructionModel):
         batch_size, num_rays, num_samples, _ = points.shape
         source_poses = scene_encoding.cameras.camera_to_world
 
-        # The decoder treats points independently, so the ray structure is
-        # flattened to (B, P, 3) with P = R * S and restored at the end.
+        # Projection treats points independently, so the ray structure is
+        # flattened to (B, P, 3) with P = R * S and restored for the decoder.
         flat_points = points.flatten(1, 2)
         flat_directions = view_directions[:, :, None].expand_as(points).flatten(1, 2)
 
@@ -97,7 +97,12 @@ class TinyPixelAlignedNeRF(ReconstructionModel):
             scene_encoding.feature_maps, pixels, scene_encoding.image_size, feature_offset=self.encoder.feature_offset
         )
 
-        rgb, density = self.decoder(features, points_camera, directions_camera)
+        # The decoder gets the points of each ray together, ordered from near
+        # to far, as pixel_aligned_nerf gives them, so any decoder works here.
+        def along_rays(values: Tensor) -> Tensor:  # (B, V, R * S, C) -> (B, V, R, S, C)
+            return values.unflatten(2, (num_rays, num_samples))
+
+        rgb, density = self.decoder(along_rays(features), along_rays(points_camera), along_rays(directions_camera))
         return FieldOutput(
             rgb=rgb.reshape(batch_size, num_rays, num_samples, 3),
             density=density.reshape(batch_size, num_rays, num_samples),

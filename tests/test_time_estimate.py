@@ -187,7 +187,7 @@ def test_a_command_checks_the_test_data_no_more_often_than_the_estimate_counts(t
     # Two models with two seeds each: four runs, and the report written after each.
     path = _write_suite(tmp_path, stages=["train", "evaluate", "profile"], seeds=[0, 1])
     suite = load_suite(path, overrides=["evaluation.num_scenes=1"])
-    for command in (suite, load_suite(path)):  # the first scenes, then all of them, as the launcher does
+    for command in (suite, load_suite(path)):  # the first scene, then all of them: two commands
         checks.clear()
         assert run_suite(command) == {}
         assert 0 < len(checks) <= checks_of_test_data_per_command(len(command.runs)) and len(command.runs) == 4
@@ -205,6 +205,33 @@ def test_a_command_checks_the_test_data_no_more_often_than_the_estimate_counts(t
 )
 def test_the_views_an_evaluation_scores(smoke_config, source_views, num_scenes, per_scene, views):
     assert _views(build_dataset(smoke_config, "test"), source_views, num_scenes, per_scene) == views
+
+
+class _ScenesOfTwoSizes:
+    """Two scenes, with 251 and 201 views."""
+
+    def __len__(self) -> int:
+        return 2
+
+    def num_views(self, scene_index: int) -> int:
+        return [251, 201][scene_index]
+
+
+def test_the_scored_views_are_counted_scene_by_scene():
+    assert _views(_ScenesOfTwoSizes(), [64], None, None) == 250 + 200
+    assert _views(_ScenesOfTwoSizes(), [64, 104], None, 225) == 225 + 199
+
+
+def test_a_first_scoring_with_the_final_settings_is_counted_once(tmp_path: Path):
+    """The suite keeps an evaluation made with the run's own settings (here 2 scenes, 2 views each)."""
+    suite = load_suite(_write_suite(tmp_path))
+    speeds = _speeds({"small": 0.0, "large": 0.0}, one_view=1.0, two_views=100.0)
+
+    (same,) = plan_hours(suite, speeds, NO_SAVING, [STEPS], first_scenes=2, first_target_views=2, runs_at_once=1)
+    (fewer,) = plan_hours(suite, speeds, NO_SAVING, [STEPS], first_scenes=1, first_target_views=2, runs_at_once=1)
+
+    assert same.all_scores == same.first_scores
+    assert fewer.all_scores > fewer.first_scores
 
 
 def test_the_estimates_are_written_as_a_table():

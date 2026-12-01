@@ -77,6 +77,16 @@ def _check_depth(name: str, depth: int) -> None:
         raise ValueError(f"{name} must be a whole number of blocks, 0 or more, got {depth!r}.")
 
 
+def _pad_samples(tokens: Tensor, length: int) -> Tensor:
+    """Tokens of shape (N, S, width) with zeros added after the last sample, up to ``length`` samples.
+
+    Tokens that need no zeros come back as they are: padding by nothing would
+    still copy them, which costs hundreds of MB per chunk of rays.
+    """
+    missing = length - tokens.shape[1]
+    return F.pad(tokens, (0, 0, 0, missing)) if missing > 0 else tokens
+
+
 class LocalRayAttention(nn.Module):
     """Attention within groups of neighbouring samples, as in Hiera's first stages.
 
@@ -116,7 +126,7 @@ class LocalRayAttention(nn.Module):
         num_windows = -(-num_samples // window)  # rounded up
         padded_length = num_windows * window
 
-        groups = F.pad(tokens, (0, 0, 0, padded_length - num_samples)).reshape(num_rays * num_windows, window, width)
+        groups = _pad_samples(tokens, padded_length).reshape(num_rays * num_windows, window, width)
         mask = None
         if padded_length > num_samples:
             # Padding only ever fills part of the last group, so every group keeps a real sample to attend to.
@@ -168,7 +178,7 @@ class PooledRayAttention(nn.Module):
         """
         num_rays, num_samples, width = tokens.shape
         padded_length = num_samples + num_samples % 2
-        pairs = F.pad(tokens, (0, 0, 0, padded_length - num_samples)).reshape(num_rays, padded_length // 2, 2 * width)
+        pairs = _pad_samples(tokens, padded_length).reshape(num_rays, padded_length // 2, 2 * width)
         merged = self.merge(self.merge_norm(pairs))
         for block in self.blocks:
             merged = block(merged)

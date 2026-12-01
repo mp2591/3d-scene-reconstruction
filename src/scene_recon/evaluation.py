@@ -82,13 +82,19 @@ class Evaluator:
         metrics: dict[str, nn.Module],
         device: torch.device,
         seed: int,
+        metric_batch_size: int,
     ) -> None:
-        """``seed`` (the run's ``experiment.seed``) fixes the random sample positions along the rays."""
+        """
+        Args:
+            seed: The run's ``experiment.seed``; fixes the random sample positions along the rays.
+            metric_batch_size: Rendered views each metric scores at once (``evaluation.metric_batch_size``).
+        """
         self.model = model
         self.renderer = renderer
         self.metrics = {name: metric.to(device) for name, metric in metrics.items()}
         self.device = device
         self.seed = seed
+        self.metric_batch_size = metric_batch_size
 
     @torch.no_grad()
     def evaluate(
@@ -146,9 +152,7 @@ class Evaluator:
             ground_truth = target_views.images[0]
             scene_id = views.scene_ids[0]
 
-            per_scene[scene_id] = {
-                name: metric(prediction, ground_truth).mean().item() for name, metric in self.metrics.items()
-            }
+            per_scene[scene_id] = self._score(prediction, ground_truth)
             if scene_index < num_preview_scenes:
                 previews.append(
                     ScenePreview(
@@ -172,6 +176,23 @@ class Evaluator:
             for name in self.metrics
         }
         return EvaluationResult(mean=mean, per_scene=per_scene, previews=previews)
+
+    def _score(self, prediction: Tensor, ground_truth: Tensor) -> dict[str, float]:
+        """Each metric averaged over the views of one scene, given as (N, 3, H, W) images.
+
+        The views are scored ``metric_batch_size`` at a time. A metric gives
+        one value per view, so the batches leave the average unchanged; they
+        only bound the memory a metric needs (LPIPS keeps its network's
+        activations for every view it is given).
+        """
+        batches = [
+            (prediction[start : start + self.metric_batch_size], ground_truth[start : start + self.metric_batch_size])
+            for start in range(0, len(prediction), self.metric_batch_size)
+        ]
+        return {
+            name: torch.cat([metric(predicted, truth) for predicted, truth in batches]).mean().item()
+            for name, metric in self.metrics.items()
+        }
 
 
 def choose_target_views(

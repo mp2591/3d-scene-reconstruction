@@ -179,6 +179,10 @@ class EvaluationSettings:
     num_preview_scenes: int
     """Scenes whose first rendered view is always saved, for side-by-side comparison of runs."""
 
+    metric_batch_size: int
+    """Rendered views each metric scores at once, in evaluation and validation. It changes no
+    score; lower it if scoring runs out of GPU memory."""
+
 
 @dataclass(frozen=True)
 class ProfilingSettings:
@@ -515,6 +519,7 @@ _VALUE_RULES: dict[str, int] = {
     "evaluation.num_scenes": 1,
     "evaluation.num_target_views": 1,
     "evaluation.num_preview_scenes": 0,
+    "evaluation.metric_batch_size": 1,
     "profiling.num_frames": 1,
     "profiling.num_warmup_frames": 0,
     "profiling.min_free_gpu_memory": 0,

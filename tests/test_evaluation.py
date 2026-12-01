@@ -32,7 +32,7 @@ def test_random_sample_positions_reproduce_whatever_the_number_of_scenes(smoke_c
 
     def score(num_scenes: int) -> tuple[dict, list[int]]:
         renderer = _RecordingRenderer(smoke_config.renderer)
-        evaluator = Evaluator(model, renderer, {"psnr": PSNR()}, CPU, seed=0)
+        evaluator = Evaluator(model, renderer, {"psnr": PSNR()}, CPU, seed=0, metric_batch_size=2)
         result = evaluator.evaluate(scenes, [0], num_scenes=num_scenes, num_preview_scenes=0)
         return result.per_scene, renderer.seeds
 
@@ -42,6 +42,35 @@ def test_random_sample_positions_reproduce_whatever_the_number_of_scenes(smoke_c
     assert two_seeds[0] == one_seed[0] and two_seeds[1] != two_seeds[0]  # one stream per scene
     first = next(iter(one_scene))
     assert two_scenes[first] == one_scene[first]
+
+
+class _RecordingPSNR(PSNR):
+    """PSNR that keeps the number of views it is given at each call."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.batch_sizes: list[int] = []
+
+    def forward(self, prediction, target):
+        self.batch_sizes.append(len(prediction))
+        return super().forward(prediction, target)
+
+
+def test_scoring_a_few_views_at_a_time_leaves_the_scores_unchanged(smoke_config: Config):
+    model = build_model(smoke_config)
+    scenes = SyntheticSpheresDataset(num_scenes=1, num_views=6, image_size=8, seed=0)
+
+    def score(metric_batch_size: int) -> tuple[float, list[int]]:
+        metric = _RecordingPSNR()
+        evaluator = Evaluator(model, VolumeRenderer(smoke_config.renderer), {"psnr": metric}, CPU, 0, metric_batch_size)
+        result = evaluator.evaluate(scenes, [0], num_preview_scenes=0)
+        return result.mean["psnr"], metric.batch_sizes
+
+    all_at_once, all_sizes = score(100)
+    two_at_a_time, batch_sizes = score(2)
+
+    assert all_sizes == [5] and batch_sizes == [2, 2, 1]  # 5 views besides the source view
+    assert abs(two_at_a_time - all_at_once) < 1e-5
 
 
 class _ConstantRenderer(VolumeRenderer):
@@ -61,7 +90,7 @@ class _RecordingMetric(nn.Module):
 
 def test_renders_are_scored_as_8_bit_images_rounded_down(smoke_config: Config):
     metric = _RecordingMetric()
-    evaluator = Evaluator(build_model(smoke_config), _ConstantRenderer(smoke_config.renderer), {"m": metric}, CPU, 0)
+    evaluator = Evaluator(build_model(smoke_config), _ConstantRenderer(smoke_config.renderer), {"m": metric}, CPU, 0, 2)
 
     evaluator.evaluate(SyntheticSpheresDataset(1, 3, 8, 0), [0], num_preview_scenes=0)
 

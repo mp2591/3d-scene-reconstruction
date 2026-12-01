@@ -19,6 +19,7 @@ import scene_recon.training as training_module
 from scene_recon.config import Config, parse_config
 from scene_recon.data import TrainingSchedule, loading, training_batches
 from scene_recon.data.synthetic import SyntheticSpheresDataset
+from scene_recon.rendering import VolumeRenderer
 from scene_recon.training import Trainer
 
 
@@ -240,26 +241,42 @@ def _with_dropout(config: Config) -> Config:
 
 
 def test_training_switches_phase_at_its_own_step_count_also_after_a_resume(smoke_config: Config, monkeypatch):
-    """The trainer asks the schedule about the step it is training, so the first phase ends at first_phase_steps."""
-    asked = []
-    real_rays_in_object_box = TrainingSchedule.rays_in_object_box
+    """Steps 0 to first_phase_steps - 1 train as the first phase says, the rest as after it, also when resumed.
 
-    def recording_rays_in_object_box(self, step: int) -> bool:
-        in_box = real_rays_in_object_box(self, step)
-        asked.append((step, in_box))
-        return in_box
+    What each step actually trains with is recorded: whether its rays come
+    from the box around the object, and how many source views the model is
+    given (two in the first phase, one after it, here).
+    """
+    used = []  # [rays from the object box, number of source views] of each training step, in order
+    real_sample_training_rays = training_module.sample_training_rays
+    real_render_rays = VolumeRenderer.render_rays
 
-    monkeypatch.setattr(TrainingSchedule, "rays_in_object_box", recording_rays_in_object_box)
+    def recording_sample_training_rays(batch, rays_per_scene, generator, object_box_background):
+        used.append([object_box_background is not None])
+        return real_sample_training_rays(batch, rays_per_scene, generator, object_box_background)
+
+    def recording_render_rays(self, model, scene_encoding, rays, generator=None):
+        used[-1].append(scene_encoding.feature_maps.shape[1])  # (B, V, C, H, W)
+        return real_render_rays(self, model, scene_encoding, rays, generator)
+
+    monkeypatch.setattr(training_module, "sample_training_rays", recording_sample_training_rays)
+    monkeypatch.setattr(VolumeRenderer, "render_rays", recording_render_rays)
 
     def config(num_steps: int) -> Config:
         return _config(
-            smoke_config, "phases", num_steps=num_steps, first_phase_steps=3, first_phase_rays_in_object_box=True
+            smoke_config,
+            "phases",
+            num_steps=num_steps,
+            first_phase_steps=3,
+            first_phase_rays_in_object_box=True,
+            first_phase_num_source_views=[2],
+            num_source_views=[1],
         )
 
-    Trainer(config(4)).train()
-    Trainer(config(6), resume=True).train()  # carries on from the checkpoint of step 4
+    Trainer(config(2)).train()
+    Trainer(config(6), resume=True).train()  # carries on from the checkpoint of step 2, one step before the switch
 
-    assert asked == [(0, True), (1, True), (2, True), (3, False), (4, False), (5, False)]
+    assert used == [[True, 2], [True, 2], [True, 2], [False, 1], [False, 1], [False, 1]]
 
 
 @pytest.mark.parametrize("num_workers", [0, 2])

@@ -358,6 +358,9 @@ rsync -a --exclude checkpoints <user>@<server>:3d-scene-reconstruction/runs/ gpu
   training again: with training finished, step 2 run by hand with fewer
   views, for example `--set evaluation.num_target_views=25`, scores 25
   evenly spaced views of each of the 50 test scenes instead of about 250.
+- **Out of GPU memory while scoring.** Run step 2 again by hand with
+  `--set evaluation.metric_batch_size=10` (views each metric scores at
+  once; it changes no score). Training is kept.
 - **Time to spare at the end.** The step budget is best chosen at the
   start (see "Choosing the step budget"). After step 2, more training steps
   can still be asked for: run step 2 again by hand with

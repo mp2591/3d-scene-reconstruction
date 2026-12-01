@@ -18,10 +18,12 @@
 #
 # STEPS_PER_RUN is the step budget: how many steps each run trains. Without
 # it, the budget of configs/suites/proposal_comparison.yaml is used (400,000,
-# pixelNeRF's). With it, three settings follow the budget: training.num_steps,
+# pixelNeRF's), with the training settings of its YAML files as they are.
+# With another budget, three settings follow it: training.num_steps,
 # optimization.decay_steps (the learning rate falls tenfold over the budget)
-# and training.first_phase_steps (three quarters of it, rounded up, as pixelNeRF's
-# 300,000 of 400,000). The learning-rate schedule is fixed once a run has
+# and training.first_phase_steps (the same share of the budget as in the YAML
+# files, rounded up: three quarters, as pixelNeRF's 300,000 of 400,000). The
+# learning-rate schedule is fixed once a run has
 # trained, so the budget can change only until the first comparison run has
 # saved a checkpoint. It is kept in <output>/steps_per_run, so that the same
 # command without it carries on with the same budget.
@@ -128,8 +130,11 @@ export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
 # The step budget (see the top of this file): asked for, else the one this folder was started
 # with, else the one in the comparison's suite file.
 budget_file="$output/steps_per_run"
-suite_steps=$(python -c 'import sys; from scene_recon.suite import load_suite
-print(next(iter(load_suite(sys.argv[1]).runs.values())).training.num_steps)' "$comparison")
+# The suite's own schedule: steps per run and, of them, steps in the first phase.
+suite_schedule=$(python -c 'import sys; from scene_recon.suite import load_suite
+training = next(iter(load_suite(sys.argv[1]).runs.values())).training
+print(training.num_steps, training.first_phase_steps)' "$comparison")
+read -r suite_steps suite_first_phase <<< "$suite_schedule"
 file_steps=$(cat "$budget_file" 2> /dev/null || true)
 if ! [[ $file_steps =~ ^[1-9][0-9]*$ ]]; then file_steps=""; fi  # missing or damaged
 recorded_steps=$file_steps
@@ -169,10 +174,17 @@ if [ -n "$checkpoint" ] && [ "$steps" != "$started_steps" ]; then
     echo "  bash scripts/run_comparison.sh ${output%/}_$steps $steps" >&2
     exit 1
 fi
-# The settings that follow the budget $steps (see the top of this file).
+# The settings that follow the budget $steps (see the top of this file): none for the suite's
+# own budget, whose YAML files say them.
 follow_budget() {
-    first_phase=$(( (steps * 3 + 3) / 4 ))   # rounded up, so that even a one-step trial has a first phase
-    budget=(training.num_steps="$steps" optimization.decay_steps="$steps" training.first_phase_steps="$first_phase")
+    if [ "$steps" = "$suite_steps" ]; then
+        first_phase=$suite_first_phase
+        budget=()
+    else
+        # The suite's share of first-phase steps, rounded up, so that even one step has a first phase.
+        first_phase=$(( (steps * suite_first_phase + suite_steps - 1) / suite_steps ))
+        budget=(training.num_steps="$steps" optimization.decay_steps="$steps" training.first_phase_steps="$first_phase")
+    fi
 }
 # Keeps the budget $steps in the folder: written whole or not at all, so that a stop in the
 # middle cannot leave an empty record.
@@ -261,20 +273,38 @@ except Exception as error:
     print(f"Downloaded weights go to: cannot be read ({error})")
 EOF
 
+# What the trial and the time estimate are made for: the runs, how many train at once, how
+# they are scored and the GPU. In a folder where they were made for something else (an older
+# comparison), they are made again.
+made_for=$(python -c 'import json, sys
+import torch
+from scene_recon.suite import load_suite
+suite = load_suite(sys.argv[1])
+evaluation = next(iter(suite.runs.values())).raw["evaluation"]
+print(json.dumps({"runs": list(suite.runs), "parallel_runs": suite.parallel_runs, "evaluation": evaluation,
+                  "gpu": torch.cuda.get_device_name(0)}, sort_keys=True, default=str))' "$comparison" | tr -d '\r')
+# Whether the file $1 says it was made for $made_for.
+made_for_this() {
+    [ -e "$1" ] && [ "$(tr -d '\r' < "$1")" = "$made_for" ]
+}
+
 # Not run again once it has passed. It trains with its own few steps, not the budget.
 trial_done="$output/trial/passed"
-if [ ! -e "$trial_done" ]; then
+if ! made_for_this "$trial_done"; then
     log "Step 1: a short trial of every run in $output/trial"
     scene-recon run-suite --config "$comparison" --set "${settings[@]}" \
         experiment.output_dir="$output/trial" "${trial[@]}"
-    touch "$trial_done"
+    printf '%s\n' "$made_for" > "$trial_done"
 fi
 
 # Made once. Without HOURSh, a failed estimate is reported and the runs go on without it.
 estimate="$output/time_estimate.txt"
 estimates_json="$output/time_estimate.json"   # the same estimates, for choosing the budget
-if [ ! -e "$estimate" ] || { [ -n "$choose_budget" ] && [ ! -e "$estimates_json" ]; }; then
+estimate_made_for="$output/time_estimate_made_for.json"
+if ! made_for_this "$estimate_made_for" || [ ! -e "$estimate" ] \
+        || { [ -n "$choose_budget" ] && [ ! -e "$estimates_json" ]; }; then
     log "Step 1: timing every run on this machine, to estimate how long the rest takes"
+    rm -f "$estimate" "$estimates_json" "$estimate_made_for"   # an estimate made for something else
     if [ -n "$choose_budget" ]; then
         budgets=$( (seq 25000 25000 "$suite_steps"; echo "$suite_steps") | sort -n -u)
     else
@@ -285,6 +315,7 @@ if [ ! -e "$estimate" ] || { [ -n "$choose_budget" ] && [ ! -e "$estimates_json"
             --set "${settings[@]}" "${budget[@]}" > "$estimate.partial"; then
         mv "$estimates_json.partial" "$estimates_json"
         mv "$estimate.partial" "$estimate"
+        printf '%s\n' "$made_for" > "$estimate_made_for"
     elif [ -n "$choose_budget" ]; then
         echo "The time estimate failed (see above), so no budget can be chosen for $asked." >&2
         echo "Start again with a number of steps per run instead, e.g.:" >&2

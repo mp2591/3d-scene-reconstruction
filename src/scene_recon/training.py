@@ -87,8 +87,14 @@ class Trainer:
         self.train_scenes = build_dataset(config, "train")
         self.validation_scenes = build_dataset(config, "val")
         self.schedule = TrainingSchedule(self.train_scenes, config.experiment.seed, config.training)
+        # Validation scores a few views per scene, in batches as large as evaluation's.
         self.evaluator = Evaluator(
-            self.model, self.renderer, build_metrics(config.validation.metrics), self.device, config.experiment.seed
+            self.model,
+            self.renderer,
+            build_metrics(config.validation.metrics),
+            self.device,
+            config.experiment.seed,
+            config.evaluation.metric_batch_size,
         )
         check_training_settings(config, self.validation_scenes)
 

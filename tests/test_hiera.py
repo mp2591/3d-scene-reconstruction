@@ -597,12 +597,12 @@ def test_local_attention_stays_within_its_group_of_samples():
     local = LocalRayAttention(width=16, num_heads=2, window_size=4, depth=2, mlp_ratio=2.0).eval()
     tokens = torch.randn(2, 10, 16)  # groups: samples 0-3, 4-7 and 8-9 (padded)
     changed = tokens.clone()
-    changed[0, 9] += 1.0
+    changed[0, 9, 0] += 1.0  # one channel: the same change to every channel would vanish in the LayerNorm
 
     with torch.no_grad():
         difference = (local(changed) - local(tokens)).abs().amax(dim=-1)
     assert difference[0, :8].max() < 1e-6  # other groups: unchanged
-    assert difference[0, 8] > 0  # its own group, padding left out
+    assert difference[0, 8] > 1e-3  # its own group, padding left out
     assert difference[1].max() < 1e-6  # other rays: unchanged
 
 
@@ -623,11 +623,11 @@ def test_pooled_attention_mixes_information_along_the_whole_ray():
     pooled = PooledRayAttention(width=16, num_heads=2, depth=1, mlp_ratio=2.0).eval()
     tokens = torch.randn(2, 13, 16)
     changed = tokens.clone()
-    changed[0, -1] += 1.0  # the last sample, merged with padding
+    changed[0, -1, 0] += 1.0  # one channel of the last sample, merged with padding
 
     with torch.no_grad():
         difference = (pooled(changed) - pooled(tokens)).abs().amax(dim=-1)
-    assert difference[0, 0] > 0  # reaches the first sample
+    assert difference[0, 0] > 1e-3  # reaches the first sample
     assert difference[1].max() < 1e-6  # other rays: unchanged
 
 
@@ -663,14 +663,30 @@ def test_the_transformer_decoder_predicts_a_colour_and_density_per_sample():
 
 def test_the_transformer_decoder_averages_the_views_as_pixelnerf_does():
     decoder = _small_decoder()
-    features, points, directions = _decoder_inputs(num_views=2)
-    swapped = [values.flip(1) for values in (features, points, directions)]
-    one_view = [values[:, :1] for values in (features, points, directions)]
-    one_view_twice = [values.expand(-1, 2, -1, -1, -1) for values in one_view]
+    features, points, directions = _decoder_inputs(num_views=3)
+    seen = {}
+    hooks = [
+        decoder.local.register_forward_hook(lambda module, inputs, output: seen.update(per_view=output)),
+        decoder.pooled.register_forward_pre_hook(lambda module, inputs: seen.update(pooled_input=inputs[0])),
+    ]
 
     with torch.no_grad():
-        assert torch.allclose(decoder(features, points, directions)[0], decoder(*swapped)[0], atol=1e-6)  # view order
-        assert torch.allclose(decoder(*one_view)[1], decoder(*one_view_twice)[1], atol=1e-6)  # a repeated view adds nothing
+        decoder(features, points, directions)
+    for hook in hooks:
+        hook.remove()
+
+    # The pooled blocks get the arithmetic mean of the local blocks' output over the 3 views.
+    per_view = seen["per_view"].reshape(2, 3, 3, 10, 16)  # (B, V, R, S, width)
+    assert torch.allclose(seen["pooled_input"].reshape(2, 3, 10, 16), per_view.mean(dim=1), atol=1e-6)
+
+
+def test_the_transformer_decoder_ignores_the_order_of_the_views():
+    decoder = _small_decoder()
+    features, points, directions = _decoder_inputs(num_views=2)
+    swapped = [values.flip(1) for values in (features, points, directions)]
+
+    with torch.no_grad():
+        assert torch.allclose(decoder(features, points, directions)[0], decoder(*swapped)[0], atol=1e-6)
 
 
 def test_the_transformer_decoder_keeps_scenes_and_rays_apart():
@@ -773,6 +789,21 @@ _TRANSFORMER = {
     "window_size": 4, "local_depth": 1, "global_depth": 1, "mlp_ratio": 2.0,
 }
 _CONVNEXT = {"name": "convnextv2", "model_name": "convnextv2_atto", "pretrained": False, "num_features": 8}
+
+
+def test_the_tiny_test_model_works_with_the_transformer_decoder_too():
+    """Its decoder gets the points of each ray together, as pixel_aligned_nerf's does."""
+    tiny_encoder = {"name": "tiny_conv", "num_features": 8, "input_normalization": "none"}
+    model = MODELS.build({"name": "tiny_pixel_aligned_nerf", "encoder": tiny_encoder, "decoder": _TRANSFORMER})
+
+    check_model_contract(
+        model,
+        image_size=32,
+        num_coarse_samples=6,
+        num_fine_samples=3,
+        inference_view_counts=(1, 2),
+        training_view_counts=(1, 2),
+    )
 
 
 @pytest.mark.parametrize(

@@ -860,15 +860,35 @@ def test_every_comparison_run_trains_with_the_same_untuned_recipe():
         assert config.optimization.decay_steps == config.training.num_steps
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
-@pytest.mark.parametrize(("steps", "first_phase"), [(400_000, 300_000), (375_000, 281_250), (25_000, 18_750), (1, 1)])
-def test_the_run_script_ends_the_first_phase_after_three_quarters_of_its_budget(steps: int, first_phase: int):
-    """scripts/run_comparison.sh scales the first phase with the budget: 300,000 of pixelNeRF's 400,000."""
+def _budget_settings(steps: int, suite_steps: int, suite_first_phase: int) -> list[str]:
+    """The settings scripts/run_comparison.sh gives every run for a budget, from its follow_budget function."""
     script = (CONFIG_DIR.parent / "scripts" / "run_comparison.sh").read_text(encoding="utf-8")
-    (formula,) = [line.split("#")[0].strip() for line in script.splitlines() if line.strip().startswith("first_phase=$((")]
-
+    start = script.index("follow_budget() {")
+    function = script[start : script.index("\n}\n", start) + 3]
+    variables = f"steps={steps}; suite_steps={suite_steps}; suite_first_phase={suite_first_phase}"
     result = subprocess.run(
-        ["bash", "-c", f"steps={steps}; {formula}; echo $first_phase"], capture_output=True, text=True, check=True
+        ["bash", "-c", f'{function}\n{variables}; follow_budget; printf "%s\\n" "${{budget[@]}}"'],
+        capture_output=True,
+        text=True,
+        check=True,
     )
+    return result.stdout.split()
 
-    assert int(result.stdout) == first_phase
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize(("steps", "first_phase"), [(375_000, 281_250), (25_000, 18_750), (5, 4), (1, 1)])
+def test_the_run_script_ends_the_first_phase_after_three_quarters_of_its_budget(steps: int, first_phase: int):
+    """With another budget, scripts/run_comparison.sh scales the first phase: 300,000 of pixelNeRF's 400,000."""
+    assert _budget_settings(steps, suite_steps=400_000, suite_first_phase=300_000) == [
+        f"training.num_steps={steps}",
+        f"optimization.decay_steps={steps}",
+        f"training.first_phase_steps={first_phase}",
+    ]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_the_run_script_takes_the_first_phase_from_the_yaml_files():
+    # The suite's own budget: the YAML settings as they are.
+    assert _budget_settings(400_000, suite_steps=400_000, suite_first_phase=200_000) == []
+    # Another budget: the YAML's share of first-phase steps, a half here.
+    assert "training.first_phase_steps=50000" in _budget_settings(100_000, suite_steps=400_000, suite_first_phase=200_000)

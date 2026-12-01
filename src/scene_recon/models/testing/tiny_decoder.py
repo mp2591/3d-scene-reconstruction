@@ -52,23 +52,26 @@ class TinyPooledMLPDecoder(nn.Module):
 
     def forward(self, features: Tensor, points_camera: Tensor, directions_camera: Tensor) -> tuple[Tensor, Tensor]:
         """
-        All inputs describe the same P points as observed from each of V source views.
+        All inputs describe the same points as observed from each of V source
+        views. Every point is predicted on its own, so the points may come in
+        any arrangement after the view axis: (B, V, P, C) or, as the models
+        give them, (B, V, R, S, C) with R rays of S samples.
 
         Args:
-            features: Image features sampled at each point's projection, shape (B, V, P, num_features).
-            points_camera: Point positions in each source camera's frame, shape (B, V, P, 3).
+            features: Image features sampled at each point's projection, shape (B, V, ..., num_features).
+            points_camera: Point positions in each source camera's frame, shape (B, V, ..., 3).
             directions_camera: Viewing direction of each point's ray in each
-                source camera's frame, shape (B, V, P, 3).
+                source camera's frame, shape (B, V, ..., 3).
 
         Returns:
-            ``(rgb, density)`` with shapes (B, P, 3) and (B, P). RGB is in
+            ``(rgb, density)`` with shapes (B, ..., 3) and (B, ...). RGB is in
             [0, 1] and density is non-negative.
         """
         encoded_points = positional_encoding(points_camera, self.num_frequencies)
         per_view_input = torch.cat([features, encoded_points, directions_camera], dim=-1)
 
-        per_view_hidden = self.per_view_mlp(per_view_input)  # (B, V, P, hidden)
-        pooled = per_view_hidden.mean(dim=1)  # (B, P, hidden)
+        per_view_hidden = self.per_view_mlp(per_view_input)  # (B, V, ..., hidden)
+        pooled = per_view_hidden.mean(dim=1)  # (B, ..., hidden)
         raw_output = self.pooled_mlp(pooled)
 
         rgb = torch.sigmoid(raw_output[..., :3])

@@ -48,7 +48,7 @@ from scene_recon.build import build_dataset, build_metrics, configured_float32_m
 from scene_recon.config import Config, parse_config
 from scene_recon.data import SceneDataset
 from scene_recon.environment import device_description
-from scene_recon.evaluation import Evaluator
+from scene_recon.evaluation import Evaluator, choose_target_views
 from scene_recon.run_files import write_atomically
 from scene_recon.suite import Suite
 from scene_recon.training import Trainer
@@ -228,7 +228,14 @@ def measure_speed(config: Config, together: multiprocessing.synchronize.Barrier 
             seconds_per_step = trainer.seconds_per_step(WARMUP_STEPS, TIMED_STEPS)
             scenes = build_dataset(config, "test")
             metrics = build_metrics(config.evaluation.metrics)
-            evaluator = Evaluator(trainer.model, trainer.renderer, metrics, trainer.device, config.experiment.seed)
+            evaluator = Evaluator(
+                trainer.model,
+                trainer.renderer,
+                metrics,
+                trainer.device,
+                config.experiment.seed,
+                config.evaluation.metric_batch_size,
+            )
             _wait_for_the_others(together)
             seconds_per_view = {
                 tuple(source_views): _seconds_per_view(evaluator, scenes, source_views)
@@ -321,16 +328,24 @@ class Estimate:
 
 
 class _Datasets:
-    """Each split's scenes, loaded once however many runs read it."""
+    """Each split's scenes, and the number of views of each, read once however many runs and budgets ask."""
 
     def __init__(self) -> None:
         self._loaded: dict[tuple[str, str], SceneDataset] = {}
+        self._view_counts: dict[tuple[str, str, int | None], list[int]] = {}
 
     def get(self, config: Config, split: str) -> SceneDataset:
         key = (json.dumps(config.raw["data"], sort_keys=True, default=str), split)
         if key not in self._loaded:
             self._loaded[key] = build_dataset(config, split)
         return self._loaded[key]
+
+    def view_counts(self, config: Config, split: str, num_scenes: int | None) -> list[int]:
+        """The number of views of each of the first ``num_scenes`` scenes of a split; ``None`` means every scene."""
+        key = (json.dumps(config.raw["data"], sort_keys=True, default=str), split, num_scenes)
+        if key not in self._view_counts:
+            self._view_counts[key] = _view_counts(self.get(config, split), num_scenes)
+        return self._view_counts[key]
 
 
 def plan_hours(
@@ -353,14 +368,18 @@ def plan_hours(
     own, so each pays for the first fingerprint of the training split
     (checked before anything runs, also when training is finished) and of
     the test split, and checks the test split again (see
-    ``checks_of_test_data_per_command``).
+    ``checks_of_test_data_per_command``). A run whose first scoring has its
+    evaluation settings already is not scored again, as the suite keeps that
+    evaluation (see ``scored_again``).
     """
     datasets = _Datasets()
     command = saving.first_seconds if "train" in suite.stages else 0.0
     if {"evaluate", "profile"} & set(suite.stages):
         later_checks = checks_of_test_data_per_command(len(suite.runs)) - 1
         command += saving.test_first_seconds + later_checks * saving.test_later_seconds
-    scored_twice = (first_scenes is not None or first_target_views is not None) and "evaluate" in suite.stages
+    scored_twice = "evaluate" in suite.stages and any(
+        scored_again(config, first_scenes, first_target_views) for config in suite.runs.values()
+    )
     together = [stage for stage in suite.stages if stage != "profile"]
     estimates = []
     for steps in budgets:
@@ -371,12 +390,25 @@ def plan_hours(
             first_runs.append(_run_seconds(config, speed, saving, 0, together, first_scenes, first_target_views, datasets))
             if "profile" in suite.stages:
                 profiling += _run_seconds(config, speed, saving, 0, ["profile"], None, None, datasets)
-            if scored_twice:
+            if scored_again(config, first_scenes, first_target_views) and "evaluate" in suite.stages:
                 later_runs.append(_run_seconds(config, speed, saving, steps, ["evaluate"], None, None, datasets))
         first = command + _elapsed(first_runs, runs_at_once) + profiling
         later = command + _elapsed(later_runs, runs_at_once) if scored_twice else 0.0
         estimates.append(Estimate(steps, first / 3600, (first + later) / 3600))
     return estimates
+
+
+def scored_again(config: Config, first_scenes: int | None, first_target_views: int | None) -> bool:
+    """Whether a run first scored on ``first_scenes`` and ``first_target_views`` is scored again for the report.
+
+    The suite keeps an evaluation made with the run's own evaluation
+    settings, so a first scoring that sets them to what they already are is
+    the final one. ``None`` keeps a setting as it is.
+    """
+    evaluation = config.evaluation
+    return (first_scenes is not None and first_scenes != evaluation.num_scenes) or (
+        first_target_views is not None and first_target_views != evaluation.num_target_views
+    )
 
 
 def _elapsed(seconds: Sequence[float], runs_at_once: int) -> float:
@@ -412,19 +444,18 @@ def _run_seconds(
         training, validation = config.training, config.validation
         seconds += (training.num_steps - start) * speed.seconds_per_step
         validations = training.num_steps // training.validate_every - start // training.validate_every
-        scenes = datasets.get(config, "val")
-        views = _views(scenes, validation.source_views, validation.num_scenes, validation.num_target_views)
+        view_counts = datasets.view_counts(config, "val", validation.num_scenes)
+        views = _scored_views(view_counts, validation.source_views, validation.num_target_views)
         seconds += validations * views * speed.scoring(validation.source_views)
         # A save every checkpoint_every steps, and one at the end.
         saves = training.num_steps // training.checkpoint_every - start // training.checkpoint_every + 1
         seconds += saves * saving.seconds_per_save
     if "evaluate" in stages:
         evaluation = config.evaluation
-        scenes = datasets.get(config, "test")
-        count = evaluation.num_scenes if num_scenes is None else num_scenes
+        view_counts = datasets.view_counts(config, "test", evaluation.num_scenes if num_scenes is None else num_scenes)
         per_scene = evaluation.num_target_views if num_target_views is None else num_target_views
         for source_views in evaluation.source_view_sets:
-            seconds += _views(scenes, source_views, count, per_scene) * speed.scoring(source_views)
+            seconds += _scored_views(view_counts, source_views, per_scene) * speed.scoring(source_views)
     if "profile" in stages:
         frames = config.profiling.num_frames + config.profiling.num_warmup_frames
         seconds += frames * speed.scoring(config.evaluation.source_view_sets[0])
@@ -433,9 +464,18 @@ def _run_seconds(
 
 def _views(scenes: SceneDataset, source_views: Sequence[int], num_scenes: int | None, per_scene: int | None) -> int:
     """How many views an evaluation scores; ``None`` means every scene, or every view that is not a source view."""
+    return _scored_views(_view_counts(scenes, num_scenes), source_views, per_scene)
+
+
+def _view_counts(scenes: SceneDataset, num_scenes: int | None) -> list[int]:
+    """The number of views of each of the first ``num_scenes`` scenes; ``None`` means every scene."""
     count = len(scenes) if num_scenes is None else min(num_scenes, len(scenes))
-    available = scenes.num_views(0) - len(source_views)
-    return count * (available if per_scene is None else min(per_scene, available))
+    return [scenes.num_views(index) for index in range(count)]
+
+
+def _scored_views(view_counts: Sequence[int], source_views: Sequence[int], per_scene: int | None) -> int:
+    """How many views an evaluation scores, scene by scene as the evaluator picks them (scenes may differ in views)."""
+    return sum(len(choose_target_views(num_views, source_views, per_scene)) for num_views in view_counts)
 
 
 def format_estimates(

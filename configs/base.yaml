@@ -116,8 +116,10 @@ validation:
 # first 50 test cars (in the sorted order of their folder names) with every
 # one of their views: 250 with 1 source view, 249 with 2, about 12,500 views
 # per model and number of source views. The paired comparison (each model
-# minus the reference, car by car) is over these 50 cars, so its confidence
-# intervals are about 3.7 times as wide as over all 704.
+# minus the reference, car by car) is over these 50 cars. Its confidence
+# intervals come from the spread of the 50 differences; if the cars vary as
+# much as all 704 do, they are about 3.7 times as wide (the square root of
+# 704 / 50).
 evaluation:
   source_view_sets: [[64], [64, 104]]
   metrics: [psnr, ssim, lpips]
@@ -125,6 +127,11 @@ evaluation:
   num_target_views: null    # null = every view that is not a source view.
   save_images: false        # Save every rendered view under <run_dir>/renders/ (large on the full test set).
   num_preview_scenes: 4     # Scenes whose first rendered view is always saved, for side-by-side comparisons.
+  # Rendered views each metric scores at once (validation uses it too). It
+  # changes no score, only memory: LPIPS keeps its network's activations for
+  # every view it is given, so all 250 views of a car at once would need
+  # several GB on each of the four runs.
+  metric_batch_size: 50
 
 # Rendering-speed measurement (`scene-recon profile`). Renders full frames of
 # the first test scene, conditioned on the first entry of
