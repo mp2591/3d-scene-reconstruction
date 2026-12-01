@@ -11,5 +11,5 @@ __pycache__/
 # matters: src/scene_recon/data/ is source code and must stay tracked.
 /data/
 
-# Pretrained weights downloaded for the encoders (see docs/hiera_nerf.md).
+# Pretrained weights downloaded for the encoders (see docs/hiera.md).
 /weights/

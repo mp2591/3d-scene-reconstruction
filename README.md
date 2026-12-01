@@ -3,8 +3,10 @@
 A config-driven pipeline for training and evaluating generalizable neural
 radiance fields: models that reconstruct a 3D scene from one to three images
 in a single forward pass. It is the common ground for comparing encoder and
-decoder architectures (pixelNeRF, TransNeRF, ConvNeXt V2, Hiera and a Mask
-Unit attention decoder) on the ShapeNet-SRN Cars benchmark.
+decoder architectures (ConvNeXt V2 and Hiera encoders, pixelNeRF's MLP
+decoder and a Hiera-style transformer decoder) on the ShapeNet-SRN Cars
+benchmark; pixelNeRF and TransNeRF are compared through the results their
+papers report.
 
 The pipeline owns everything that must be identical across experiments: data
 loading, ray sampling, volume rendering, the loss, optimisation,
@@ -105,8 +107,8 @@ everything that is already done.
 
 [`docs/suites.md`](docs/suites.md) describes the suite file and the outputs.
 [`configs/suites/proposal_comparison.yaml`](configs/suites/proposal_comparison.yaml)
-is the comparison from the proposal, ready to run. Every model in it, the
-baselines included, trains with pixelNeRF's recipe for ShapeNet-SRN
+is the comparison from the proposal, ready to run. Every model in it
+trains with pixelNeRF's recipe for ShapeNet-SRN
 (400,000 steps of 4 scenes × 128 rays, learning rate 1e-4), untuned. It
 compares the project's reconstruction models, each encoder starting from
 its published pretrained weights: the training is the same for all, but

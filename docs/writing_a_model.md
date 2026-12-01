@@ -44,7 +44,7 @@ Called many times per scene, once per chunk of rays.
 | `level`           | `str`        | `"coarse"` or `"fine"`: which rendering pass is asking.  |
 
 Points arrive grouped by ray and ordered by depth, so a decoder can attend
-across the samples of a ray, as the TransNeRF ray decoder does. `S` differs
+across the samples of a ray, as the `hiera_transformer` decoder does. `S` differs
 between the coarse and the fine pass.
 
 Return a `FieldOutput`:

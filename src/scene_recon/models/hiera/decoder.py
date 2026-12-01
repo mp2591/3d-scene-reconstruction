@@ -83,6 +83,11 @@ class HieraTransformerDecoder(nn.Module):
         Returns:
             ``(rgb, density)`` with shapes (B, R, S, 3) and (B, R, S).
         """
+        if features.dim() != 5:
+            raise ValueError(
+                "hiera_transformer needs the points of each ray together, ordered from near to far: features "
+                f"of shape (B, V, R, S, C), as pixel_aligned_nerf passes them. Got shape {tuple(features.shape)}."
+            )
         batch_size, num_views, num_rays, num_samples, _ = features.shape
         encoded_points = positional_encoding(points_camera, self.num_frequencies)
         x = self.input_layer(torch.cat([features, encoded_points, directions_camera], dim=-1))

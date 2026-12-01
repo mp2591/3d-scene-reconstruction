@@ -12,6 +12,7 @@
 # whose report (training, scoring and speed) is estimated to be ready in time,
 # with a tenth of the time to spare (the estimate leaves out starting the runs
 # and writing their checkpoints). Once chosen, the budget is kept in the folder.
+# If not even 25,000 steps fit, it stops and says what to do instead.
 #
 #   bash scripts/run_comparison.sh runs [STEPS_PER_RUN]
 #
@@ -39,9 +40,9 @@
 #      (scene-recon estimate-time), kept in <output>/time_estimate.txt. To
 #      change the budget, stop the script (Ctrl-c) and start it again with
 #      another STEPS_PER_RUN before the first run has saved its first checkpoint.
-#   2. The comparison: training to the end, scores on every view of the
-#      first 50 test scenes that is not a source view (evaluation in
-#      configs/base.yaml), speed. The report is
+#   2. The comparison: training to the end, scores as the evaluation section
+#      of configs/base.yaml says (every view that is not a source view, of
+#      the first 50 test scenes), speed. The report is
 #      <output>/proposal_comparison/summary.md.
 
 set -euo pipefail
@@ -69,10 +70,12 @@ safety=0.9         # share of the hours that the estimate may fill when the budg
 # Settings given to every command: where the results go, and the GPU.
 settings=(experiment.output_dir="$output" experiment.device=cuda)
 
-# A few steps of every run, with every stage, on a few scenes. Half of them in
-# the first phase (two source views, rays from the object), half after it.
+# A few steps of every run, with every stage. Half of the steps in the first
+# phase (two source views, rays from the object), half after it. Every view of
+# one test scene is scored, as the real scoring does for each scene, so that a
+# lack of GPU memory while scoring shows up in the trial too.
 trial=(training.num_steps=50 training.first_phase_steps=25 training.validate_every=50
-       training.checkpoint_every=50 evaluation.num_scenes=2 evaluation.num_target_views=2)
+       training.checkpoint_every=50 evaluation.num_scenes=1)
 
 mkdir -p "$output"
 # One launch per output folder at a time: two would train the same runs into the same files.
@@ -295,7 +298,7 @@ if [ -e "$estimate" ]; then
     cat "$estimate"
 fi
 if [ -n "$choose_budget" ]; then
-    steps=$(python - "$estimates_json" "$asked_hours" "$(cat "$started_file")" "$safety" <<'EOF'
+    steps=$(python - "$estimates_json" "$asked_hours" "$(cat "$started_file")" "$safety" "$output" <<'EOF'
 import sys
 import time
 from pathlib import Path
@@ -307,12 +310,15 @@ hours, started, safety = float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[
 left = hours - (time.time() - started) / 3600
 steps = largest_budget_within(estimates, left * safety)
 if steps is None:
+    # Scoring takes much of the time and gives no scores until a run has scored every view, so a
+    # report that cannot be ready in time would likely give no scores at all: stop here instead.
     smallest = min(estimates, key=lambda estimate: estimate.steps)
-    steps = smallest.steps
-    print(
-        f"WARNING: even {steps:,} steps per run are estimated to take {smallest.first_scores:.1f} hours until the "
-        f"report, more than the {left:.1f} hours left. Training {steps:,} steps per run all the same.",
-        file=sys.stderr,
+    sys.exit(
+        f"Even {smallest.steps:,} steps per run are estimated to take {smallest.first_scores:.1f} hours until the "
+        f"report, more than the {left:.1f} hours left (with a tenth to spare). Either start again with a number of "
+        f"steps, to train and score that many anyway (bash scripts/run_comparison.sh {sys.argv[5]} {smallest.steps}), "
+        "or score fewer views: lower evaluation.num_target_views in configs/base.yaml (e.g. 25 evenly spaced views "
+        f"of each test scene), delete {sys.argv[1]} and start again with the hours."
     )
 print(steps)
 EOF
@@ -331,7 +337,7 @@ fi
 # The comparison's settings, from here on.
 comparison_settings=("${settings[@]}" "${budget[@]}")
 
-log "Step 2: training the comparison, scoring it on every view of the first 50 test scenes, measuring speed"
+log "Step 2: training the comparison, scoring it (evaluation in configs/base.yaml), measuring speed"
 scene-recon run-suite --config "$comparison" --set "${comparison_settings[@]}"
 
 log "Finished. Report: $output/proposal_comparison/summary.md"

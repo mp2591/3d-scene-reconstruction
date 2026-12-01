@@ -84,8 +84,8 @@ class ReconstructionModel(nn.Module, ABC):
         """Predict colour and density at 3D points.
 
         The points keep their arrangement along rays so that models can
-        reason across the samples of a ray (as the TransNeRF ray decoder
-        does). Along the S dimension, points are ordered from near to far.
+        reason across the samples of a ray (as the ``hiera_transformer``
+        decoder does). Along the S dimension, points are ordered from near to far.
 
         Args:
             scene_encoding: The value returned by ``encode_scene``.

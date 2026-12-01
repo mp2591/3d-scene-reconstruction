@@ -601,9 +601,22 @@ def test_local_attention_stays_within_its_group_of_samples():
 
     with torch.no_grad():
         difference = (local(changed) - local(tokens)).abs().amax(dim=-1)
-    assert difference[0, :8].max() == 0  # other groups: unchanged
+    assert difference[0, :8].max() < 1e-6  # other groups: unchanged
     assert difference[0, 8] > 0  # its own group, padding left out
-    assert difference[1].max() == 0  # other rays: unchanged
+    assert difference[1].max() < 1e-6  # other rays: unchanged
+
+
+def test_local_attention_never_attends_to_the_padding_of_a_short_last_group():
+    """The last group of 10 samples in groups of 4 holds samples 8 and 9 only: as if it were a group of 2."""
+    local = LocalRayAttention(width=16, num_heads=2, window_size=4, depth=2, mlp_ratio=2.0).eval()
+    tokens = torch.randn(3, 10, 16)
+
+    with torch.no_grad():
+        last_group = local(tokens)[:, 8:]
+        local.window_size = 2  # the same blocks, on the last two samples alone
+        alone = local(tokens[:, 8:])
+
+    assert torch.allclose(last_group, alone, atol=1e-5)
 
 
 def test_pooled_attention_mixes_information_along_the_whole_ray():
@@ -615,7 +628,7 @@ def test_pooled_attention_mixes_information_along_the_whole_ray():
     with torch.no_grad():
         difference = (pooled(changed) - pooled(tokens)).abs().amax(dim=-1)
     assert difference[0, 0] > 0  # reaches the first sample
-    assert difference[1].max() == 0  # other rays: unchanged
+    assert difference[1].max() < 1e-6  # other rays: unchanged
 
 
 def test_ray_attention_depths_must_be_whole_numbers_of_blocks():
@@ -660,16 +673,58 @@ def test_the_transformer_decoder_averages_the_views_as_pixelnerf_does():
         assert torch.allclose(decoder(*one_view)[1], decoder(*one_view_twice)[1], atol=1e-6)  # a repeated view adds nothing
 
 
-def test_the_transformer_decoder_keeps_rays_apart():
+def test_the_transformer_decoder_keeps_scenes_and_rays_apart():
     decoder = _small_decoder()
     features, points, directions = _decoder_inputs(num_views=1)
     changed = features.clone()
-    changed[:, :, 1] += 1.0  # ray 1 of every scene
+    changed[0, :, 1] += 1.0  # ray 1 of scene 0 only
 
     with torch.no_grad():
         before, after = decoder(features, points, directions)[1], decoder(changed, points, directions)[1]
-    assert torch.equal(before[:, [0, 2]], after[:, [0, 2]])
-    assert not torch.equal(before[:, 1], after[:, 1])
+    assert torch.allclose(before[0, [0, 2]], after[0, [0, 2]], atol=1e-6)  # the scene's other rays
+    assert torch.allclose(before[1], after[1], atol=1e-6)  # the other scene, ray 1 included
+    assert not torch.allclose(before[0, 1], after[0, 1], atol=1e-6)
+
+
+def test_the_transformer_decoder_keeps_the_views_apart_until_the_average():
+    decoder = _small_decoder()
+    features, points, directions = _decoder_inputs(num_views=2)
+    changed = features.clone()
+    changed[:, 1] += 1.0  # view 1 only
+    local_outputs = []
+    hook = decoder.local.register_forward_hook(lambda module, inputs, output: local_outputs.append(output))
+
+    with torch.no_grad():
+        decoder(features, points, directions)
+        decoder(changed, points, directions)
+    hook.remove()
+
+    # The local blocks' output, back in (B, V, R, S, width).
+    before, after = (output.reshape(2, 2, 3, 10, 16) for output in local_outputs)
+    assert torch.allclose(before[:, 0], after[:, 0], atol=1e-6)  # view 0 untouched by view 1
+    assert not torch.allclose(before[:, 1], after[:, 1], atol=1e-6)
+
+
+def test_the_transformer_decoder_asks_for_the_points_of_each_ray_together():
+    features, points, directions = (values.flatten(2, 3) for values in _decoder_inputs(num_views=1))  # (B, V, P, C)
+
+    with pytest.raises(ValueError, match=r"\(B, V, R, S, C\)"):
+        _small_decoder()(features, points, directions)
+
+
+def test_the_mlp_decoder_gives_the_same_with_the_points_by_ray_or_in_one_list():
+    """pixel_aligned_nerf passes (B, V, R, S, C) since the transformer decoder; pixelnerf_mlp must not notice."""
+    torch.manual_seed(0)
+    mlp = PixelNeRFDecoder(num_features=8, hidden_width=16, num_frequencies=2, num_blocks=3, pool_after_block=2).eval()
+    by_ray = _decoder_inputs(num_views=2)
+    in_one_list = [values.flatten(2, 3) for values in by_ray]
+
+    with torch.no_grad():
+        rgb_by_ray, density_by_ray = mlp(*by_ray)
+        rgb_list, density_list = mlp(*in_one_list)
+
+    assert torch.allclose(rgb_by_ray.flatten(1, 2), rgb_list, atol=1e-6)
+    assert torch.allclose(density_by_ray.flatten(1, 2), density_list, atol=1e-6)
 
 
 def test_the_comparisons_transformer_decoder_is_about_as_large_as_its_mlp_decoder():

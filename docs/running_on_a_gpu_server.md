@@ -45,7 +45,7 @@ same command again and it carries on.
 
 ## The training recipe
 
-Every run, the baselines included, trains with pixelNeRF's recipe for
+Every run trains with pixelNeRF's recipe for
 ShapeNet-SRN (its appendix B.2), set in `configs/base.yaml`: 400,000 steps
 of 4 scenes and 128 rays each, the learning rate 1e-4 for every parameter,
 two source views and rays from the box around the car for the first 300,000
@@ -87,8 +87,12 @@ budgets of 25,000, 50,000, ... up to 400,000 steps per run, into
 chooses the largest budget whose report after step 2 (every run trained,
 scored on every view of the first 50 test scenes, and profiled) is
 estimated to be ready within 20 hours of the first start in this folder
-(kept in `runs/started_at`), with a tenth of the time to spare. If even
-25,000 steps do not fit, it says so and trains 25,000.
+(kept in `runs/started_at`), with a tenth of the time to spare. If not
+even 25,000 steps fit, it stops and says what to do: start again with a
+number of steps to train anyway, or score fewer views per test scene
+(`evaluation.num_target_views` in `configs/base.yaml`). Scoring gives no
+scores until a run has scored every view, so a report that runs past the
+hours would likely give none at all.
 
 To choose the budget yourself, give a number of steps instead, or stop the
 script (`Ctrl-c`) after its choice and start it again with one:
