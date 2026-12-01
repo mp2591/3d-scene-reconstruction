@@ -1,4 +1,4 @@
-"""The Hiera-T image encoder, with its first three stages fused into one feature map.
+"""The Hiera-T image encoder, with its four stages fused into one feature map.
 
 Hiera (Ryali et al., "Hiera: A Hierarchical Vision Transformer without the
 Bells-and-Whistles", ICML 2023) is a vision transformer with no convolutions
@@ -13,13 +13,16 @@ photo were hidden and the network learnt to fill them in.
 
 This file re-implements the Hiera encoder with the module names of the
 official code (``facebookresearch/hiera``, which ``timm`` also uses), so
-official checkpoints load directly. Only the first three stages are built:
-their outputs (96, 192 and 384 channels at 1/4, 1/8 and 1/16 of the photo's
-height and width) are what the model uses, and the fourth stage would be
-parameters that never influence the output.
+official checkpoints load directly. All four stages are built by default:
+their outputs (96, 192, 384 and 768 channels at 1/4, 1/8, 1/16 and 1/32 of
+the photo's height and width) are resized to the 1/4 grid, stacked (1,440
+channels) and turned into ``num_features`` channels by a 1x1 convolution, the
+adapter. The fourth stage holds half of Hiera-T's weights and its most
+abstract, whole-image features; on a 128x128 photo its grid is only 4x4.
 
-The three stage outputs are resized to the 1/4 grid, stacked (672 channels)
-and turned into ``num_features`` channels by a 1x1 convolution, the adapter.
+Listing three ``stage_depths`` instead of four builds only the first three
+stages (stacked to 672 channels): the encoder of the first HieraNeRF runs,
+kept for comparison.
 """
 
 from __future__ import annotations
@@ -42,10 +45,9 @@ _Q_STRIDE = 2
 """How much the token grid shrinks along each axis between stages."""
 
 _NUM_UNROLLS = 3
-"""Number of unroll steps. The full four-stage Hiera unrolls once per stage
-transition; it is kept at 3 although stage 4 is not built, because the token
-order it produces is what the mask-unit attention of the pretrained weights
-works on."""
+"""Number of unroll steps: one per stage transition of the four-stage Hiera.
+It stays 3 when only three stages are built, because the token order it
+produces is what the mask-unit attention of the pretrained weights works on."""
 
 _MASK_UNIT_TOKENS = 8
 """Side of a mask unit in tokens at the first stage (8 tokens = 32 pixels)."""
@@ -160,27 +162,34 @@ class PatchEmbed(nn.Module):
 
 
 class HieraBackbone(nn.Module):
-    """The first three stages of Hiera. Its parameter names match the official checkpoints."""
+    """The stages of Hiera (four, or the first three). Its parameter names match the official checkpoints."""
 
     def __init__(
         self,
         embed_dim: int = 96,
         num_heads: int = 1,
-        stage_depths: Sequence[int] = (1, 2, 7),
+        stage_depths: Sequence[int] = (1, 2, 7, 2),
         mlp_ratio: float = 4.0,
         drop_path_rate: float = 0.0,
         pretrain_image_size: int = 224,
     ) -> None:
         super().__init__()
-        if len(stage_depths) != 3:
-            raise ConfigError(f"stage_depths must list the depths of Hiera's first three stages, got {stage_depths}.")
+        if len(stage_depths) not in (3, 4):
+            raise ConfigError(
+                "stage_depths must list the depths of Hiera's four stages, or of its first three, "
+                f"got {stage_depths}."
+            )
+        if any(int(depth) < 1 for depth in stage_depths):
+            raise ConfigError(f"Every stage needs at least one block, got stage_depths {stage_depths}.")
         if not 0.0 <= drop_path_rate < 1.0:  # also rejects NaN
             raise ConfigError(f"drop_path_rate must be at least 0 and below 1, got {drop_path_rate}.")
-        mask_unit_attention = (True, True, False)
+        num_stages = len(stage_depths)
+        mask_unit_attention = (True, True, False, False)
         flat_q_stride = _Q_STRIDE**2
 
-        self.stage_ends = [sum(stage_depths[: index + 1]) - 1 for index in range(3)]
-        q_pool_blocks = [end + 1 for end in self.stage_ends[:2]]
+        self.stage_ends = [sum(stage_depths[: index + 1]) - 1 for index in range(num_stages)]
+        # The first block of every stage after the first pools its queries.
+        q_pool_blocks = [end + 1 for end in self.stage_ends[:-1]]
         depth = sum(stage_depths)
 
         self.patch_embed = PatchEmbed(embed_dim)
@@ -231,8 +240,9 @@ class HieraBackbone(nn.Module):
             images: Normalised images of shape (N, 3, H, W); H and W multiples of 32.
 
         Returns:
-            The outputs of the three stages, of shapes (N, 96, H/4, W/4),
-            (N, 192, H/8, W/8) and (N, 384, H/16, W/16) for Hiera-T.
+            The outputs of the stages, for Hiera-T of shapes (N, 96, H/4, W/4),
+            (N, 192, H/8, W/8), (N, 384, H/16, W/16) and (N, 768, H/32, W/32);
+            the last is left out when only three stages are built.
         """
         tokens = self.patch_embed(images)
         grid = (tokens.shape[-2], tokens.shape[-1])
@@ -257,7 +267,7 @@ class HieraBackbone(nn.Module):
 
 @ENCODERS.register("hiera")
 class HieraEncoder(nn.Module):
-    """Hiera-T, with its three stage outputs fused into one feature map per image.
+    """Hiera-T, with its stage outputs fused into one feature map per image.
 
     The output has ``num_features`` channels at 1/4 of the image's height and
     width. Image height and width must be multiples of 32 (128x128
@@ -284,7 +294,7 @@ class HieraEncoder(nn.Module):
         input_normalization: str = "imagenet",
         embed_dim: int = 96,
         num_heads: int = 1,
-        stage_depths: Sequence[int] = (1, 2, 7),
+        stage_depths: Sequence[int] = (1, 2, 7, 2),
         mlp_ratio: float = 4.0,
         drop_path_rate: float = 0.0,
         pretrain_image_size: int = 224,
@@ -301,7 +311,8 @@ class HieraEncoder(nn.Module):
             embed_dim: Channels of the first stage (96 for Hiera-T).
             num_heads: Attention heads of the first stage (1 for Hiera-T);
                 doubled at each stage.
-            stage_depths: Blocks in each of the first three stages ((1, 2, 7) for Hiera-T).
+            stage_depths: Blocks in each stage: (1, 2, 7, 2) for Hiera-T. Three
+                numbers, such as (1, 2, 7), build only the first three stages.
             mlp_ratio: Hidden width of each block's MLP, relative to its channels.
             drop_path_rate: Stochastic depth rate of the last block, rising linearly from 0.
             pretrain_image_size: Image size of the pretraining, which fixes the
@@ -428,15 +439,18 @@ def _init_weights(module: nn.Module) -> None:
 
 
 def load_hiera_weights(backbone: HieraBackbone, path: str | Path) -> None:
-    """Load official Hiera weights into the first three stages.
+    """Load official Hiera weights into the backbone.
 
     Accepts a plain state dict (``model.state_dict()`` of the official or the
     ``timm`` Hiera) or an official checkpoint file, which stores it under
-    ``"model_state"``. Keys the backbone does not have (the fourth stage, the
-    classification head, the masked-autoencoder decoder) are ignored. Every
-    key the backbone does have must be present with the right shape.
+    ``"model_state"``. Keys the backbone does not have (the classification
+    head, the masked-autoencoder decoder, and the fourth stage when only three
+    are built) are ignored. Every key the backbone does have must be present
+    with the right shape.
 
-    Weights with a longer third stage (Hiera-S has 11 blocks there, Hiera-T
+    With all four stages built, a file with more blocks than the backbone is
+    refused: no Hiera has a fifth stage, so its fourth stage is longer than
+    configured. With three stages, weights with a longer third stage (Hiera-S has 11 blocks there, Hiera-T
     7) have the same first ten blocks and would load as a truncated network,
     so the file must also show where its third stage ends: either it stops
     after the backbone's last block, or the next block's attention has the
@@ -516,6 +530,12 @@ def _check_third_stage_ends_with_the_backbone(state: dict, backbone: HieraBackbo
     block_numbers = {_block_number(key) for key in state} - {None}
     if not any(number >= num_blocks for number in block_numbers):
         return  # the file stops where the backbone does
+    if len(backbone.stage_channels) == 4:
+        raise ConfigError(
+            f"The Hiera weights in {path} have blocks after the encoder's last one (block {num_blocks - 1}), "
+            "although the encoder builds all four of Hiera's stages, so their fourth stage is longer. "
+            "Do they match the encoder's stage_depths?"
+        )
 
     width = backbone.stage_channels[-1]
     weight_key, bias_key = f"blocks.{num_blocks}.attn.qkv.weight", f"blocks.{num_blocks}.attn.qkv.bias"

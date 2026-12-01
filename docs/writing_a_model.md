@@ -307,7 +307,7 @@ model:
     input_normalization: imagenet
     embed_dim: 96
     num_heads: 1
-    stage_depths: [1, 2, 7]
+    stage_depths: [1, 2, 7, 2]
     mlp_ratio: 4.0
     pretrain_image_size: 224
     drop_path_rate: 0.0
