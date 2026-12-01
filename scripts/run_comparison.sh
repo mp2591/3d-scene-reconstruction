@@ -68,6 +68,7 @@ elif [ -n "$asked" ]; then
 fi
 comparison=configs/suites/proposal_comparison.yaml
 safety=0.9         # share of the hours that the estimate may fill when the budget is chosen (see the top)
+increment=25000    # with HOURSh, the budgets to choose from: 25,000, 50,000, ... up to the suite's
 
 # Settings given to every command: where the results go, and the GPU.
 settings=(experiment.output_dir="$output" experiment.device=cuda)
@@ -156,6 +157,29 @@ if [ -z "$recorded_steps" ] && [ -n "$checkpoint" ]; then
 from scene_recon.checkpoints import read_checkpoint_config
 print(read_checkpoint_config(Path(sys.argv[1]))["optimization"]["decay_steps"])' "$checkpoint")
 fi
+# The comparison's runs and how many train at once, kept in the folder. A folder that an
+# older comparison (other runs) trained in is not continued: the training times of its runs,
+# measured with other runs beside them, would not compare with the new runs'.
+comparison_runs=$(python -c 'import json, sys
+from scene_recon.suite import load_suite
+suite = load_suite(sys.argv[1])
+print(json.dumps({"runs": list(suite.runs), "parallel_runs": suite.parallel_runs}, sort_keys=True))' \
+    "$comparison" | tr -d '\r')
+runs_file="$output/comparison_runs.json"
+if [ -n "$recorded_steps" ] && [ "$(tr -d '\r' 2> /dev/null < "$runs_file" || true)" != "$comparison_runs" ]; then
+    if [ -n "$checkpoint" ]; then
+        echo "$output holds an older comparison, with other runs ($checkpoint)." >&2
+        echo "Its training times would not compare with the new runs'. Start in a new output folder:" >&2
+        echo "  bash scripts/run_comparison.sh ${output%/}_new $asked" >&2
+        exit 1
+    fi
+    echo "$output was started for an older comparison, but none of its runs trained here:"
+    echo "its budget ($recorded_steps steps per run) is dropped and chosen again."
+    rm -f "$budget_file"
+    file_steps=""
+    recorded_steps=""
+fi
+printf '%s\n' "$comparison_runs" > "$runs_file"
 started_steps=${recorded_steps:-$suite_steps}
 steps=${asked_steps:-$started_steps}
 # With HOURSh, the budget is chosen after the runs are timed (step 1), unless this folder has one.
@@ -274,28 +298,42 @@ except Exception as error:
     print(f"Downloaded weights go to: cannot be read ({error})")
 EOF
 
-# What the trial and the time estimate are made for: the runs, how many train at once, how
-# they are scored and the GPU. In a folder where they were made for something else (an older
-# comparison), they are made again.
-made_for=$(python -c 'import json, sys
+# What the trial and the time estimate are made for: every setting of every run, how many
+# train at once, the trial's settings and the GPU (its name and memory). Made again when any
+# of these changes, e.g. in a folder an older comparison used.
+made_for=$(python - "$comparison" "${trial[@]}" <<'EOF' | tr -d '\r'
+import json
+import sys
+
 import torch
+
 from scene_recon.suite import load_suite
+
 suite = load_suite(sys.argv[1])
-evaluation = next(iter(suite.runs.values())).raw["evaluation"]
-print(json.dumps({"runs": list(suite.runs), "parallel_runs": suite.parallel_runs, "evaluation": evaluation,
-                  "gpu": torch.cuda.get_device_name(0)}, sort_keys=True, default=str))' "$comparison" | tr -d '\r')
+gpu = torch.cuda.get_device_properties(0)
+made_for = {
+    "runs": {key: config.raw for key, config in suite.runs.items()},
+    "parallel_runs": suite.parallel_runs,
+    "trial": sys.argv[2:],
+    "gpu": [gpu.name, gpu.total_memory],
+}
+print(json.dumps(made_for, sort_keys=True, default=str))
+EOF
+)
 # Whether the file $1 says it was made for $made_for.
 made_for_this() {
     [ -e "$1" ] && [ "$(tr -d '\r' < "$1")" = "$made_for" ]
 }
 
-# Not run again once it has passed. It trains with its own few steps, not the budget.
-trial_done="$output/trial/passed"
-if ! made_for_this "$trial_done"; then
-    log "Step 1: a short trial of every run in $output/trial"
+# Not run again once it has passed. It trains with its own few steps, not the budget, in a
+# folder of its own for each $made_for, so that a trial made for something else is never
+# taken for this one, and a stopped trial carries on.
+trial_dir="$output/trial/$(printf '%s' "$made_for" | sha256sum | cut -c 1-12)"
+if [ ! -e "$trial_dir/passed" ]; then
+    log "Step 1: a short trial of every run in $trial_dir"
     scene-recon run-suite --config "$comparison" --set "${settings[@]}" \
-        experiment.output_dir="$output/trial" "${trial[@]}"
-    printf '%s\n' "$made_for" > "$trial_done"
+        experiment.output_dir="$trial_dir" "${trial[@]}"
+    touch "$trial_dir/passed"
 fi
 
 # Made once. Without HOURSh, a failed estimate is reported and the runs go on without it.
@@ -307,7 +345,7 @@ if ! made_for_this "$estimate_made_for" || [ ! -e "$estimate" ] \
     log "Step 1: timing every run on this machine, to estimate how long the rest takes"
     rm -f "$estimate" "$estimates_json" "$estimate_made_for"   # an estimate made for something else
     if [ -n "$choose_budget" ]; then
-        budgets=$( (seq 25000 25000 "$suite_steps"; echo "$suite_steps") | sort -n -u)
+        budgets=$( (seq "$increment" "$increment" "$suite_steps"; echo "$suite_steps") | sort -n -u)
     else
         budgets=$(printf '%s\n' "$steps" 100000 200000 300000 400000 | sort -n -u)
     fi
@@ -347,10 +385,11 @@ if steps is None:
     smallest = min(estimates, key=lambda estimate: estimate.steps)
     sys.exit(
         f"Even {smallest.steps:,} steps per run are estimated to take {smallest.first_scores:.1f} hours until the "
-        f"report, more than the {left:.1f} hours left (with a tenth to spare). Either start again with a number of "
-        f"steps, to train and score that many anyway (bash scripts/run_comparison.sh {sys.argv[5]} {smallest.steps}), "
-        "or score fewer views: lower evaluation.num_target_views in configs/base.yaml (e.g. 25 evenly spaced views "
-        f"of each test scene), delete {sys.argv[1]} and start again with the hours."
+        f"report, more than the {left * safety:.1f} hours it may fill: {left:.1f} hours are left, and a tenth is "
+        "kept to spare. Either start again with a number of steps, to train and score that many anyway "
+        f"(bash scripts/run_comparison.sh {sys.argv[5]} {smallest.steps}), or score fewer views: lower "
+        "evaluation.num_target_views in configs/base.yaml (e.g. 25 evenly spaced views of each test scene) and "
+        "start again with the hours; the estimate is then made again."
     )
 print(steps)
 EOF

@@ -7,7 +7,7 @@ from scene_recon.build import build_model
 from scene_recon.config import Config
 from scene_recon.data.synthetic import SyntheticSpheresDataset
 from scene_recon.evaluation import Evaluator
-from scene_recon.metrics import PSNR
+from scene_recon.metrics import PSNR, SSIM
 from scene_recon.rendering import VolumeRenderer
 
 CPU = torch.device("cpu")
@@ -60,17 +60,19 @@ def test_scoring_a_few_views_at_a_time_leaves_the_scores_unchanged(smoke_config:
     model = build_model(smoke_config)
     scenes = SyntheticSpheresDataset(num_scenes=1, num_views=6, image_size=8, seed=0)
 
-    def score(metric_batch_size: int) -> tuple[float, list[int]]:
-        metric = _RecordingPSNR()
-        evaluator = Evaluator(model, VolumeRenderer(smoke_config.renderer), {"psnr": metric}, CPU, 0, metric_batch_size)
+    def score(metric_batch_size: int) -> tuple[dict[str, float], list[int]]:
+        psnr = _RecordingPSNR()
+        metrics = {"psnr": psnr, "ssim": SSIM()}
+        evaluator = Evaluator(model, VolumeRenderer(smoke_config.renderer), metrics, CPU, 0, metric_batch_size)
         result = evaluator.evaluate(scenes, [0], num_preview_scenes=0)
-        return result.mean["psnr"], metric.batch_sizes
+        return result.mean, psnr.batch_sizes
 
     all_at_once, all_sizes = score(100)
     two_at_a_time, batch_sizes = score(2)
 
     assert all_sizes == [5] and batch_sizes == [2, 2, 1]  # 5 views besides the source view
-    assert abs(two_at_a_time - all_at_once) < 1e-5
+    for name in ("psnr", "ssim"):
+        assert abs(two_at_a_time[name] - all_at_once[name]) < 1e-5, name
 
 
 class _ConstantRenderer(VolumeRenderer):

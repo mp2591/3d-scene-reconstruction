@@ -187,7 +187,7 @@ def test_a_command_checks_the_test_data_no_more_often_than_the_estimate_counts(t
     # Two models with two seeds each: four runs, and the report written after each.
     path = _write_suite(tmp_path, stages=["train", "evaluate", "profile"], seeds=[0, 1])
     suite = load_suite(path, overrides=["evaluation.num_scenes=1"])
-    for command in (suite, load_suite(path)):  # the first scene, then all of them: two commands
+    for command in (suite, load_suite(path)):  # the first scene, then the configured two: two commands
         checks.clear()
         assert run_suite(command) == {}
         assert 0 < len(checks) <= checks_of_test_data_per_command(len(command.runs)) and len(command.runs) == 4

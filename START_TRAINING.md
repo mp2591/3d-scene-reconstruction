@@ -35,8 +35,9 @@ the 20 hours for training.
 
 ## Before you start
 
-- [ ] **A new output folder.** Runs trained with older code or another
-      recipe cannot be continued. Use a folder that does not exist yet.
+- [ ] **A new output folder.** Use a folder that does not exist yet. The
+      script refuses to continue a folder where an older comparison (other
+      runs) trained, as their training times would not compare.
 - [ ] **Disk.** At least 20 GB free on the volume that holds the
       repository: the environment, the data (2.4 GB download), the weights
       and the checkpoints (about 1 GB for the four runs).
@@ -102,10 +103,9 @@ nohup bash scripts/run_comparison.sh runs 20h > /dev/null 2>&1 &
 ```
 
 `runs` is the output folder. **It must be new**: a folder that already has
-a step budget keeps it and ignores `20h`, and runs an older comparison
-finished there would be kept, so their training times would come from
-another machine load (three runs at once, not four) and not compare with
-the new runs'. If `runs` exists, use another name,
+a step budget for this comparison keeps it and ignores `20h`, and the script
+refuses a folder where an older comparison trained (its runs' training times
+came from another machine load, three runs at once, not four). If `runs` exists, use another name,
 for example `bash scripts/run_comparison.sh runs20 20h`, and read `runs20`
 for `runs` below. Everything is also written to `runs/run_comparison.log`.
 The 20 hours count from the first start in that folder (kept in

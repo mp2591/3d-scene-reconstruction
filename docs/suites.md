@@ -25,8 +25,8 @@ common:                                # merged into every run
   base: [../base.yaml, ../data/srn_cars.yaml]
 
 runs:                                  # executed top to bottom
-  pixelnerf_resnet34:
-    base: ../models/pixelnerf_resnet34.yaml
+  hiera_transformer:
+    base: ../models/hiera_transformer.yaml
 
   convnextv2_mlp:
     model:
@@ -181,6 +181,10 @@ one run with a different checkpoint:
 ```bash
 scene-recon evaluate --config runs/proposal_comparison/hiera_mlp/seed_0/config.yaml --checkpoint my.pt
 ```
+
+A `config.yaml` saved before a setting was added lacks it, and the command
+names the missing setting; give it with `--set`, for example
+`--set evaluation.metric_batch_size=50`.
 
 The report starts with **what differs between runs**: a table of every
 setting whose value is not the same for all runs (the model's settings, an

@@ -2,9 +2,10 @@
 
 This page takes a fresh Linux machine with an NVIDIA GPU, such as a GH200
 cloud instance, to a finished comparison report. You type two commands; the
-second, `bash scripts/run_comparison.sh runs 20h`, has the report ready
-within 20 hours (see "Choosing the step budget") and needs no one to step
-in.
+second, `bash scripts/run_comparison.sh runs 20h`, aims for the report
+within 20 hours and needs no one to step in. If not even the smallest step
+budget fits, it stops before training and says what to do (see "Choosing
+the step budget").
 
 The scripts were written for a GH200 (ARM processor, Hopper GPU) but use
 nothing specific to it. They were tried on a Windows machine with an RTX
