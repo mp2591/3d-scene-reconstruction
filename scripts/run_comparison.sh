@@ -198,8 +198,9 @@ steps=${asked_steps:-$started_steps}
 check_budget() {
     if [ "$steps" -le "$suite_first_phase" ]; then
         echo "A budget of $steps steps per run ends before the first phase does: it lasts $suite_first_phase steps," >&2
-        echo "as pixelNeRF's, so the runs would never train on whole images. Give more than $suite_first_phase" >&2
-        echo "steps per run, or no number for the suite's $suite_steps." >&2
+        echo "as pixelNeRF's, so the runs would never train on whole images. Give a number of steps per run" >&2
+        echo "above $suite_first_phase. If $budget_file holds this budget and no run has trained yet," >&2
+        echo "delete that file first." >&2
         exit 1
     fi
 }
@@ -377,7 +378,7 @@ if ! made_for_this "$estimate_made_for" || [ ! -e "$estimate" ] \
     elif [ -n "$choose_budget" ]; then
         echo "The time estimate failed (see above), so no budget can be chosen for $asked." >&2
         echo "Start again with a number of steps per run instead, e.g.:" >&2
-        echo "  bash scripts/run_comparison.sh $output 100000" >&2
+        echo "  bash scripts/run_comparison.sh $output 350000" >&2
         exit 1
     else
         echo "The time estimate failed (see above); carrying on without it." >&2
@@ -387,14 +388,20 @@ if [ -e "$estimate" ]; then
     cat "$estimate"
 fi
 if [ -n "$choose_budget" ]; then
-    steps=$(python - "$estimates_json" "$asked_hours" "$(cat "$started_file")" "$safety" "$output" <<'EOF'
+    steps=$(python - "$estimates_json" "$asked_hours" "$(cat "$started_file")" "$safety" "$output" \
+            "$suite_first_phase" <<'EOF'
 import sys
 import time
 from pathlib import Path
 
 from scene_recon.time_estimate import largest_budget_within, load_estimates
 
-estimates = load_estimates(Path(sys.argv[1]))
+# Only budgets that outlast the first phase (an estimate made by an older version of this
+# script may hold smaller ones).
+first_phase = int(sys.argv[6])
+estimates = [estimate for estimate in load_estimates(Path(sys.argv[1])) if estimate.steps > first_phase]
+if not estimates:
+    sys.exit(f"The time estimate has no budget above the first phase's {first_phase:,} steps; delete {sys.argv[1]}.")
 hours, started, safety = float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4])
 left = hours - (time.time() - started) / 3600
 steps = largest_budget_within(estimates, left * safety)
@@ -413,6 +420,7 @@ if steps is None:
 print(steps)
 EOF
 )
+    check_budget
     follow_budget
     record_budget
     echo "Chosen for $asked: $steps steps per run, the most whose report is estimated to be ready in time."

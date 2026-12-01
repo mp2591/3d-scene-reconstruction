@@ -133,7 +133,7 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         required=True,
         metavar="STEPS",
-        help="Training steps per run to estimate the time of, e.g. 200000 400000.",
+        help="Training steps per run to estimate the time of, e.g. 350000 400000.",
     )
     estimate.add_argument(
         "--first-scenes",
