@@ -876,19 +876,30 @@ def _budget_settings(steps: int, suite_steps: int, suite_first_phase: int) -> li
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
-@pytest.mark.parametrize(("steps", "first_phase"), [(375_000, 281_250), (25_000, 18_750), (5, 4), (1, 1)])
-def test_the_run_script_ends_the_first_phase_after_three_quarters_of_its_budget(steps: int, first_phase: int):
-    """With another budget, scripts/run_comparison.sh scales the first phase: 300,000 of pixelNeRF's 400,000."""
-    assert _budget_settings(steps, suite_steps=400_000, suite_first_phase=300_000) == [
-        f"training.num_steps={steps}",
-        f"optimization.decay_steps={steps}",
-        f"training.first_phase_steps={first_phase}",
+def test_the_run_script_never_moves_the_end_of_the_first_phase():
+    """The switch to whole images stays at the YAML's 300,000 steps, as pixelNeRF's, whatever the budget."""
+    # The suite's own budget: the YAML settings as they are.
+    assert _budget_settings(400_000, suite_steps=400_000, suite_first_phase=300_000) == []
+    # Another budget: its steps and the learning rate's fall over them, nothing about the first phase.
+    assert _budget_settings(350_000, suite_steps=400_000, suite_first_phase=300_000) == [
+        "training.num_steps=350000",
+        "optimization.decay_steps=350000",
     ]
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
-def test_the_run_script_takes_the_first_phase_from_the_yaml_files():
-    # The suite's own budget: the YAML settings as they are.
-    assert _budget_settings(400_000, suite_steps=400_000, suite_first_phase=200_000) == []
-    # Another budget: the YAML's share of first-phase steps, a half here.
-    assert "training.first_phase_steps=50000" in _budget_settings(100_000, suite_steps=400_000, suite_first_phase=200_000)
+@pytest.mark.parametrize(("steps", "accepted"), [(300_001, True), (300_000, False), (25_000, False)])
+def test_the_run_script_refuses_a_budget_that_ends_in_the_first_phase(steps: int, accepted: bool):
+    script = (CONFIG_DIR.parent / "scripts" / "run_comparison.sh").read_text(encoding="utf-8")
+    start = script.index("check_budget() {")
+    function = script[start : script.index("\n}\n", start) + 3]
+
+    result = subprocess.run(
+        ["bash", "-c", f"{function}\nsteps={steps}; suite_steps=400000; suite_first_phase=300000; check_budget"],
+        capture_output=True,
+        text=True,
+    )
+
+    assert (result.returncode == 0) == accepted
+    if not accepted:
+        assert "never train on whole images" in result.stderr

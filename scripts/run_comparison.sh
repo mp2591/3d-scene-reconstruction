@@ -3,30 +3,33 @@
 # anyone having to step in (docs/running_on_a_gpu_server.md). Prepare the
 # machine with scripts/setup_linux.sh first, then, inside tmux:
 #
-#   bash scripts/run_comparison.sh runs 20h
+#   bash scripts/run_comparison.sh runs
 #
-# "runs" is the output folder (relative to the repository, or absolute).
-# "20h" asks for the report within 20 hours of the first start in this
-# folder: after timing every run on this machine (step 1), the script chooses
-# the step budget itself, the largest of 25,000, 50,000, ... up to the suite's
-# whose report (training, scoring and speed) is estimated to be ready in time,
-# with a tenth of the time to spare (the estimate leaves out starting the runs
-# and writing their checkpoints). Once chosen, the budget is kept in the folder.
-# If not even 25,000 steps fit, it stops and says what to do instead.
+# "runs" is the output folder (relative to the repository, or absolute). Every
+# run trains pixelNeRF's 400,000 steps (configs/suites/proposal_comparison.yaml):
+# the first 300,000 with two source views and rays from the box around the
+# object, the rest with one or two source views and rays from the whole image.
 #
-#   bash scripts/run_comparison.sh runs [STEPS_PER_RUN]
+#   bash scripts/run_comparison.sh runs STEPS_PER_RUN
 #
-# STEPS_PER_RUN is the step budget: how many steps each run trains. Without
-# it, the budget of configs/suites/proposal_comparison.yaml is used (400,000,
-# pixelNeRF's), with the training settings of its YAML files as they are.
-# With another budget, three settings follow it: training.num_steps,
-# optimization.decay_steps (the learning rate falls tenfold over the budget)
-# and training.first_phase_steps (the same share of the budget as in the YAML
-# files, rounded up: three quarters, as pixelNeRF's 300,000 of 400,000). The
-# learning-rate schedule is fixed once a run has
-# trained, so the budget can change only until the first comparison run has
-# saved a checkpoint. It is kept in <output>/steps_per_run, so that the same
-# command without it carries on with the same budget.
+# STEPS_PER_RUN is another step budget: how many steps each run trains. Two
+# settings follow it: training.num_steps and optimization.decay_steps (the
+# learning rate falls tenfold over the budget). The first phase keeps its
+# 300,000 steps from the YAML files, as pixelNeRF's, so a budget must be larger
+# than that. The learning-rate schedule is fixed once a run has trained, so the
+# budget can change only until the first comparison run has saved a
+# checkpoint. It is kept in <output>/steps_per_run, so that the same command
+# without it carries on with the same budget.
+#
+#   bash scripts/run_comparison.sh runs HOURSh
+#
+# "20h", for example, asks for the report within 20 hours of the first start
+# in this folder: after timing every run on this machine (step 1), the script
+# chooses the step budget itself, the largest of 325,000, 350,000, ... up to
+# 400,000 whose report (training, scoring and speed) is estimated to be ready
+# in time, with a tenth of the time to spare (the estimate leaves out starting
+# the runs and writing their checkpoints). Once chosen, the budget is kept in
+# the folder. If none fits, it stops and says what to do instead.
 #
 # Everything the script prints also goes to <output>/run_comparison.log.
 # Every step skips the work it has already done, so after a crash or a
@@ -63,12 +66,12 @@ if [[ $asked =~ ^[1-9][0-9]*$ ]]; then
 elif [[ $asked =~ ^[1-9][0-9]*h$ ]]; then
     asked_hours=${asked%h}
 elif [ -n "$asked" ]; then
-    echo "The second argument is a whole number of training steps per run (e.g. 200000) or of hours (e.g. 20h)." >&2
+    echo "The second argument is a whole number of training steps per run (e.g. 350000) or of hours (e.g. 20h)." >&2
     exit 2
 fi
 comparison=configs/suites/proposal_comparison.yaml
 safety=0.9         # share of the hours that the estimate may fill when the budget is chosen (see the top)
-increment=25000    # with HOURSh, the budgets to choose from: 25,000, 50,000, ... up to the suite's
+increment=25000    # with HOURSh, the budgets to choose from: this far apart, above the first phase
 
 # Settings given to every command: where the results go, and the GPU.
 settings=(experiment.output_dir="$output" experiment.device=cuda)
@@ -189,6 +192,18 @@ if [ -e "$older_trial" ]; then
 fi
 started_steps=${recorded_steps:-$suite_steps}
 steps=${asked_steps:-$started_steps}
+# A budget must outlast the first phase, whose length the YAML files fix (pixelNeRF's 300,000
+# steps, whatever the budget): only the steps after it train on whole images, with one or two
+# source views.
+check_budget() {
+    if [ "$steps" -le "$suite_first_phase" ]; then
+        echo "A budget of $steps steps per run ends before the first phase does: it lasts $suite_first_phase steps," >&2
+        echo "as pixelNeRF's, so the runs would never train on whole images. Give more than $suite_first_phase" >&2
+        echo "steps per run, or no number for the suite's $suite_steps." >&2
+        exit 1
+    fi
+}
+check_budget
 # With HOURSh, the budget is chosen after the runs are timed (step 1), unless this folder has one.
 choose_budget=""
 if [ -n "$asked_hours" ]; then
@@ -207,15 +222,12 @@ if [ -n "$checkpoint" ] && [ "$steps" != "$started_steps" ]; then
     exit 1
 fi
 # The settings that follow the budget $steps (see the top of this file): none for the suite's
-# own budget, whose YAML files say them.
+# own budget, whose YAML files say them. The first phase always keeps its length from the YAML.
 follow_budget() {
     if [ "$steps" = "$suite_steps" ]; then
-        first_phase=$suite_first_phase
         budget=()
     else
-        # The suite's share of first-phase steps, rounded up, so that even one step has a first phase.
-        first_phase=$(( (steps * suite_first_phase + suite_steps - 1) / suite_steps ))
-        budget=(training.num_steps="$steps" optimization.decay_steps="$steps" training.first_phase_steps="$first_phase")
+        budget=(training.num_steps="$steps" optimization.decay_steps="$steps")
     fi
 }
 # Keeps the budget $steps in the folder: written whole or not at all, so that a stop in the
@@ -352,9 +364,9 @@ if ! made_for_this "$estimate_made_for" || [ ! -e "$estimate" ] \
     log "Step 1: timing every run on this machine, to estimate how long the rest takes"
     rm -f "$estimate" "$estimates_json" "$estimate_made_for"   # an estimate made for something else
     if [ -n "$choose_budget" ]; then
-        budgets=$( (seq "$increment" "$increment" "$suite_steps"; echo "$suite_steps") | sort -n -u)
+        budgets=$( (seq $((suite_first_phase + increment)) "$increment" "$suite_steps"; echo "$suite_steps") | sort -n -u)
     else
-        budgets=$(printf '%s\n' "$steps" 100000 200000 300000 400000 | sort -n -u)
+        budgets=$(printf '%s\n' "$steps" "$suite_steps" | sort -n -u)
     fi
     # shellcheck disable=SC2086  # $budgets is a list of numbers
     if scene-recon estimate-time --config "$comparison" --steps $budgets --json "$estimates_json.partial" \
@@ -408,7 +420,7 @@ fi
 echo "This folder trains $steps steps per run."
 if [ -z "$checkpoint" ]; then
     echo "For another budget, stop the script now (Ctrl-c) and start it again with that number, e.g."
-    echo "  bash scripts/run_comparison.sh $output 200000"
+    echo "  bash scripts/run_comparison.sh $output 350000"
     echo "That works until the first run saves its first checkpoint (training.checkpoint_every steps)."
 fi
 
@@ -421,6 +433,6 @@ scene-recon run-suite --config "$comparison" --set "${comparison_settings[@]}"
 log "Finished. Report: $output/proposal_comparison/summary.md"
 if [ "$steps" != "$suite_steps" ]; then
     echo "The runs trained $steps steps, not the $suite_steps of $comparison. To record the budget in the"
-    echo "repository, add to the common block of $comparison: training.num_steps $steps,"
-    echo "training.first_phase_steps $first_phase and optimization.decay_steps $steps."
+    echo "repository, add to the common block of $comparison: training.num_steps $steps and"
+    echo "optimization.decay_steps $steps."
 fi

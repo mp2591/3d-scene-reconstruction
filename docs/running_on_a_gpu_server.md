@@ -2,10 +2,9 @@
 
 This page takes a fresh Linux machine with an NVIDIA GPU, such as a GH200
 cloud instance, to a finished comparison report. You type two commands; the
-second, `bash scripts/run_comparison.sh runs 20h`, aims for the report
-within 20 hours and needs no one to step in. If not even the smallest step
-budget fits, it stops before training and says what to do (see "Choosing
-the step budget").
+second, `bash scripts/run_comparison.sh runs`, trains every run for
+pixelNeRF's 400,000 steps, scores it and needs no one to step in (see "The
+step budget").
 
 The scripts were written for a GH200 (ARM processor, Hopper GPU) but use
 nothing specific to it. They were tried on a Windows machine with an RTX
@@ -23,18 +22,17 @@ flowchart LR
 | Step | What it does | On an RTX 4090 |
 |---|---|---|
 | 0 | Checks that PyTorch can use the GPU; prints what the machine gives the runs | seconds |
-| 1 | A 50-step trial of every run with every stage, under `runs/trial`, so that a problem with the machine shows up early; then, once, an estimate of how long the rest takes on this machine and, with `20h`, the choice of the step budget (see "Choosing the step budget") | 15 min |
-| 2 | The comparison: training every run to the step budget, scores on every view that is not a source view of each of the first 50 test scenes, speed | with `20h`, what fits in the hours left |
+| 1 | A 50-step trial of every run with every stage, under `runs/trial`, so that a problem with the machine shows up early; then, once, an estimate of how long the rest takes on this machine (see "The step budget") | 15 min |
+| 2 | The comparison: training every run to the step budget, scores on every view that is not a source view of each of the first 50 test scenes, speed | see `runs/time_estimate.txt` |
 
-pixelNeRF's full recipe does not fit in 20 hours: on an RTX 4090 in full
-float32 (`experiment.float32_matmul_precision=highest`), one run at a time,
-400,000 steps per run and its full benchmark (every view of all 704 test
-scenes) took about 368 hours for three models. Scoring takes most of it:
-the benchmark renders about 350,000 views per model, 0.7 to 1.3 s each. So
-step 2 scores the first 50 test scenes (`evaluation.num_scenes: 50` in
-`configs/base.yaml`), every view of them that is not a source view: about
-25,000 views per model, which on an RTX 4090 alone would take about 7 hours
-per model. With `20h` the runs train as many steps as fit in what is left.
+On an RTX 4090 in full float32 (`experiment.float32_matmul_precision=highest`),
+one run at a time, 400,000 steps per run and pixelNeRF's full benchmark
+(every view of all 704 test scenes) took about 368 hours for three models.
+Scoring takes most of it: the benchmark renders about 350,000 views per
+model, 0.7 to 1.3 s each. So step 2 scores the first 50 test scenes
+(`evaluation.num_scenes: 50` in `configs/base.yaml`), every view of them
+that is not a source view: about 25,000 views per model, which on an RTX
+4090 alone would take about 7 hours per model.
 The four runs train and are scored at the same time (`parallel_runs: 4`)
 and are timed that way. A GH200 should be faster:
 `float32_matmul_precision: high` in `configs/base.yaml` lets its tensor
@@ -71,36 +69,29 @@ time: only the first 50 of the 704 test scenes are scored. The baselines,
 pixelNeRF and TransNeRF, are not trained here: the paper quotes the results
 their own papers report.
 
-## Choosing the step budget
+## The step budget
 
-pixelNeRF trains 400,000 steps, more than fit in 20 hours. Give the
-hours instead:
+Without a number, every run trains pixelNeRF's 400,000 steps, and the first
+phase (two source views, rays from the box around the object) ends at step
+300,000, as pixelNeRF's. After its trial (step 1), `run_comparison.sh`
+times a few training steps and scored views of every run on this machine,
+the four runs at the same time as they will train, and writes how long the
+rest takes into `runs/time_estimate.txt`. It prints that file every time it
+starts.
 
-```bash
-bash scripts/run_comparison.sh runs 20h
-```
-
-After its trial (step 1), `run_comparison.sh` times a few training steps
-and scored views of every run on this machine, the four runs at the same
-time as they will train, and writes how long the rest would take, for
-budgets of 25,000, 50,000, ... up to 400,000 steps per run, into
-`runs/time_estimate.txt`. It prints that file every time it starts. It then
-chooses the largest budget whose report after step 2 (every run trained,
-scored on every view of the first 50 test scenes, and profiled) is
-estimated to be ready within 20 hours of the first start in this folder
-(kept in `runs/started_at`), with a tenth of the time to spare. If not
-even 25,000 steps fit, it stops and says what to do: start again with a
-number of steps to train anyway, or score fewer views per test scene
-(`evaluation.num_target_views` in `configs/base.yaml`). Scoring gives no
-scores until a run has scored every view, so a report that runs past the
-hours would likely give none at all.
-
-To choose the budget yourself, give a number of steps instead, or stop the
-script (`Ctrl-c`) after its choice and start it again with one:
+To train fewer steps, give the number of steps per run, more than 300,000:
 
 ```bash
-bash scripts/run_comparison.sh runs 200000
+bash scripts/run_comparison.sh runs 350000
 ```
+
+The first phase always keeps its 300,000 steps, so a budget of 300,000 or
+less would never train on whole images: the script refuses it. Or give
+hours, for example `20h`: the script then chooses the largest of 325,000,
+350,000, ... up to 400,000 steps whose report after step 2 is estimated to
+be ready within that many hours of the first start in this folder (kept in
+`runs/started_at`), with a tenth of the time to spare. If none fits, it
+stops before training and says what to do.
 
 - **Until when.** The budget can change until the first run saves its
   first checkpoint, 5,000 steps in (`training.checkpoint_every`). The
@@ -108,10 +99,9 @@ bash scripts/run_comparison.sh runs 200000
   refuses another budget in that output folder; another budget then needs a
   new output folder, where everything trains from the start. A run stopped
   before its first checkpoint starts again from step 0.
-- **What it changes.** For every run: `training.num_steps`,
+- **What it changes.** For every run: `training.num_steps` and
   `optimization.decay_steps` (the learning rate falls tenfold over the
-  budget) and `training.first_phase_steps` (three quarters of the budget, rounded up,
-  as pixelNeRF's 300,000 of 400,000). The budget is kept in
+  budget). `training.first_phase_steps` stays at 300,000. The budget is kept in
   `runs/steps_per_run`, so the same command without a number carries on
   with it after a restart.
 - **How far to trust it.** It times the training steps at the start of
@@ -124,15 +114,15 @@ bash scripts/run_comparison.sh runs 200000
   and counted one after another, which errs on the long side. On a shared
   GPU it only knows the sharing at the time it ran.
 - **Afterwards.** With another budget, record it in the repository (the
-  script says so when it finishes): `training.num_steps`,
-  `training.first_phase_steps` and `optimization.decay_steps` in the
-  `common` block of `configs/suites/proposal_comparison.yaml`.
+  script says so when it finishes): `training.num_steps` and
+  `optimization.decay_steps` in the `common` block of
+  `configs/suites/proposal_comparison.yaml`.
 
 The estimate can also be made by hand, for any budgets, once the setup is
 done (one line; add `--set` options as the script does):
 
 ```bash
-scene-recon estimate-time --config configs/suites/proposal_comparison.yaml --steps 200000 400000 --set experiment.device=cuda
+scene-recon estimate-time --config configs/suites/proposal_comparison.yaml --steps 350000 400000 --set experiment.device=cuda
 ```
 
 ## On a Run:ai cluster
@@ -200,11 +190,11 @@ Nothing in the configs has to change for that, but these things matter:
   (saved every 5,000 steps).
 
 How long the whole comparison takes on this machine is in
-`runs/time_estimate.txt` after step 1 (see "Choosing the step budget").
+`runs/time_estimate.txt` after step 1 (see "The step budget").
 Training then shows it: `runs/proposal_comparison/suite.log` logs every
 100 steps of each run, with the time and the run's name. If a run's time per 100 steps in `suite.log` is well above 100 times its
 "s per training step" in `time_estimate.txt` (where the four were timed
-together), something else is using the GPU and the hours will not hold.
+together), something else is using the GPU and the estimate will not hold.
 
 If the container has no `tmux`, start the comparison in the background
 instead; its output is in `runs/run_comparison.log`:
@@ -297,10 +287,9 @@ C=configs/suites/proposal_comparison.yaml; S="experiment.output_dir=runs experim
 scene-recon run-suite --config $C --set $S   # 2. train, score the first 50 test scenes, measure speed
 ```
 
-For another step budget N, add `training.num_steps=N
-optimization.decay_steps=N training.first_phase_steps=M` to `--set`,
-with M three quarters of N. The command carries on where it stopped when
-run again.
+For another step budget N (more than 300,000), add
+`training.num_steps=N optimization.decay_steps=N` to `--set`. The command
+carries on where it stopped when run again.
 
 ## 2. Start the comparison
 
@@ -309,15 +298,14 @@ drops (without `tmux`, see "On a Run:ai cluster" above):
 
 ```bash
 tmux new -s comparison
-bash scripts/run_comparison.sh runs 20h
+bash scripts/run_comparison.sh runs
 ```
 
 Leave tmux with `Ctrl-b` then `d`; come back with `tmux attach -t comparison`.
 Everything the script prints is also written to `runs/run_comparison.log`.
 It first checks that PyTorch can use the GPU, and tells every run to use it,
 so no run can fall back to the processor unnoticed. About 15 minutes in, it
-prints how long the rest will take and the step budget it chose (see
-"Choosing the step budget").
+prints how long the rest will take (see "The step budget").
 
 ## Watching it
 
@@ -335,7 +323,7 @@ prints how long the rest will take and the step budget it chose (see
 
 | File | Contents |
 |---|---|
-| `runs/proposal_comparison/summary.md` | The report so far while training; after step 2, within the hours given: quality on every view of the first 50 test scenes, cost, paired comparisons, figures |
+| `runs/proposal_comparison/summary.md` | The report so far while training; after step 2: quality on every view of the first 50 test scenes, cost, paired comparisons, figures |
 
 A cloud instance's disk is usually deleted with the instance. Copy the
 results to your own computer before shutting it down, for example without
@@ -364,9 +352,9 @@ rsync -a --exclude checkpoints <user>@<server>:3d-scene-reconstruction/runs/ gpu
   `--set evaluation.metric_batch_size=10` (views each metric scores at
   once; it changes no score). Training is kept.
 - **Time to spare at the end.** The step budget is best chosen at the
-  start (see "Choosing the step budget"). After step 2, more training steps
+  start (see "The step budget"). After step 2, more training steps
   can still be asked for: run step 2 again by hand with
-  `--set optimization.decay_steps=<budget> training.first_phase_steps=<three quarters of it> training.num_steps=<more steps>`,
+  `--set optimization.decay_steps=<budget> training.num_steps=<more steps>`,
   where `<budget>` is the number in `runs/steps_per_run`. Every run
   continues; the learning rate keeps falling past
   `optimization.decay_steps`. Keep running step 2 by hand with the

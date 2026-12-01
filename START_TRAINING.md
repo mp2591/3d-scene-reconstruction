@@ -22,16 +22,15 @@ Every run trains the same number of steps and is scored with 1 and 2
 source views. The baselines, pixelNeRF and TransNeRF, are not trained here:
 the paper quotes the results their own papers report.
 
-**Within 20 hours.** Started with `20h` (below), the script first times the
-four runs together on this machine (about 15 minutes in). It then
-chooses the step budget itself: the largest of 25,000, 50,000, ... up to
-pixelNeRF's 400,000 whose report is estimated to be ready within 20 hours
-of the start, with a tenth of the time to spare. That report scores every
-view that is not a source view of each of the first 50 test cars (250 views
-per car with 1 source view, 249 with 2), not all 704 test cars of
-pixelNeRF's benchmark: 50 cars of about 250 views each still give a mean
-per car that varies little, and scoring all 704 would leave hardly any of
-the 20 hours for training.
+**pixelNeRF's full training.** Every run trains pixelNeRF's 400,000 steps:
+two source views and rays from the box around the car for the first
+300,000, then one or two source views and the whole image. The report
+scores every view that is not a source view of each of the first 50 test
+cars (250 views per car with 1 source view, 249 with 2), not all 704 test
+cars of pixelNeRF's benchmark: 50 cars of about 250 views each still give a
+mean per car that varies little, at a fourteenth of the scoring time. About
+15 minutes in, the script times the four runs together on this machine and
+prints how long training and scoring will take.
 
 ## Before you start
 
@@ -92,49 +91,49 @@ Inside `tmux`, so that it keeps running when the connection drops:
 
 ```bash
 tmux new -s comparison
-bash scripts/run_comparison.sh runs 20h
+bash scripts/run_comparison.sh runs
 ```
 
 Leave tmux with `Ctrl-b` then `d`, come back with `tmux attach -t comparison`.
 Without tmux:
 
 ```bash
-nohup bash scripts/run_comparison.sh runs 20h > /dev/null 2>&1 &
+nohup bash scripts/run_comparison.sh runs > /dev/null 2>&1 &
 ```
 
-`runs` is the output folder. **It must be new**: a folder that already has
-a step budget for this comparison keeps it and ignores `20h`, and the script
-refuses a folder where an older comparison trained (its runs' training times
-came from another machine load, three runs at once, not four). If `runs` exists, use another name,
-for example `bash scripts/run_comparison.sh runs20 20h`, and read `runs20`
-for `runs` below. Everything is also written to `runs/run_comparison.log`.
-The 20 hours count from the first start in that folder (kept in
-`runs/started_at`), also after a restart.
+`runs` is the output folder. **It must be new**: the script refuses a
+folder where an older comparison trained (its runs' training times came
+from another machine load, three runs at once, not four). If `runs` exists,
+use another name, for example `bash scripts/run_comparison.sh runs2`, and
+read `runs2` for `runs` below. Everything is also written to
+`runs/run_comparison.log`.
 
 ## 3. In the first 20 minutes
 
 The script first checks the GPU and prints what the machine gives the runs:
 GPU memory, processors, shared memory. Check these. Then it trains every run
 for 50 steps under `runs/trial` (all four at once, so a lack of GPU memory
-shows here), times the four runs together, prints how long
-the rest takes for each step budget (also kept in `runs/time_estimate.txt`)
-and the budget it chose. Check, before the first runs reach 5,000 steps:
+shows here), times the four runs together and prints how long training
+and scoring take (also kept in `runs/time_estimate.txt`). Check, before the
+first runs reach 5,000 steps:
 
-- [ ] The log says "Chosen for 20h: N steps per run", and
-      `runs/steps_per_run` holds that N.
+- [ ] The log says "This folder trains 400000 steps per run", and
+      `runs/steps_per_run` holds 400000.
 - [ ] `runs/time_estimate.txt` begins "Measured on this machine (...), 4
       runs at the same time". If it says "one run at a time", timing the
       runs together failed (the log says why): the estimate then counts
-      them one after another, and N is smaller than it could be.
+      them one after another, so it is too long.
 - [ ] A few minutes into training, each run's time per 100 steps in
       `runs/proposal_comparison/suite.log` is close to 100 times its "s per
       training step" in `runs/time_estimate.txt`.
 
-To choose the budget yourself instead, stop the script (`Ctrl-c`) and start
-it again with the number of steps:
+To train fewer steps, stop the script (`Ctrl-c`) and start it again with
+the number of steps per run. It must be more than 300,000: the first phase
+always lasts pixelNeRF's 300,000 steps, and the script refuses a budget
+that would end before the runs train on whole images.
 
 ```bash
-bash scripts/run_comparison.sh runs 200000
+bash scripts/run_comparison.sh runs 350000
 ```
 
 The learning-rate schedule follows the budget, so the budget can change
@@ -151,7 +150,7 @@ that, another budget needs a new output folder.
   100 steps per run, with the time and the run's name). If a run's time
   per 100 steps there is well above 100 times its "s per training step" in
   `time_estimate.txt` (where the four were timed together), something
-  else is using the GPU and the hours will not hold.
+  else is using the GPU and the estimate will not hold.
 - **After a crash, a restart or a stopped workload:** run the same command
   again (same output folder, same container image, volume at the same
   path). Finished work is kept, and training continues from its last
@@ -175,7 +174,7 @@ that, another budget needs a new output folder.
 
 | File | Contents |
 |---|---|
-| `runs/proposal_comparison/summary.md` | While training: the report so far. At the end, within the 20 hours: every view of each of the first 50 test cars |
+| `runs/proposal_comparison/summary.md` | While training: the report so far. At the end: every view of each of the first 50 test cars |
 
 Copy them off the machine before it is shut down, for example without the
 checkpoints:
@@ -188,16 +187,13 @@ rsync -a --exclude checkpoints <user>@<server>:3d-scene-reconstruction/runs/ gpu
 
 Everything in the training and scoring follows pixelNeRF's code, the same
 way for every model: 4 cars of 128 rays per step from all 50 views of each
-car, two source views and rays from the box around the car for the first
-three quarters of the steps, then one or two views and the whole image; the
+car, 400,000 steps, two source views and rays from the box around the car
+for the first 300,000 steps, then one or two views and the whole image; the
 learning rate 1e-4; 64 + 32 samples per ray, 16 of them around the depth the
 first 64 found; its pixel centres; scores rounded down to 8 bits, with
-random sample positions. The differences, all to fit in 20 hours except the
-first:
+random sample positions. The differences:
 
 - the learning rate rises over the first 2,000 steps and then falls tenfold
-  over the budget (pixelNeRF keeps 1e-4 throughout);
-- the budget is what fits, up to pixelNeRF's 400,000 steps, and the first
-  phase lasts three quarters of it;
-- the report scores every non-source view of the first 50 of the 704
-  test cars, not of all of them.
+  over the 400,000 steps (pixelNeRF keeps 1e-4 throughout);
+- to save scoring time, the report scores every non-source view of the
+  first 50 of the 704 test cars, not of all of them.

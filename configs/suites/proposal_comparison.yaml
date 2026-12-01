@@ -13,8 +13,6 @@
 # on the first 50 test scenes: every view of them that is not a source view
 # (evaluation in configs/base.yaml).
 #
-# To finish within 20 hours, scripts/run_comparison.sh trains fewer steps
-# (as many as fit, with the schedule scaled to them; START_TRAINING.md).
 # The baselines (pixelNeRF, TransNeRF) are not trained here: the paper quotes
 # the results their own papers report.
 #
@@ -24,8 +22,8 @@
 #      how long the rest takes on the machine;
 #   2. this file: training, scoring on the first 50 test scenes, speed.
 # scripts/run_comparison.sh can train another step budget (its second
-# argument); it then replaces training.num_steps, optimization.decay_steps
-# and training.first_phase_steps (three quarters of the budget, rounded up).
+# argument, more than 300,000); it then replaces training.num_steps and
+# optimization.decay_steps. The first phase always ends at step 300,000.
 #
 # Keep the outputs outside OneDrive, which would upload every checkpoint
 # (several hundred MB, rewritten every 5,000 steps). If a trial of this file
