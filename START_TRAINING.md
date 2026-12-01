@@ -6,31 +6,32 @@ Run:ai GH200), and what to keep in mind while it runs. Every detail is in
 
 ## What it trains
 
-Three models, trained and scored at the same time on the one GPU, each with
-pixelNeRF's recipe for ShapeNet-SRN Cars
-(`configs/suites/proposal_comparison.yaml`). Their rendering speed is
+Four models, two encoders times two decoders, trained and scored at the
+same time on the one GPU, each with pixelNeRF's recipe for ShapeNet-SRN
+Cars (`configs/suites/proposal_comparison.yaml`). Their rendering speed is
 measured at the end, one model at a time, with the GPU to itself:
 
 | Run | Encoder | Decoder |
 |---|---|---|
 | `convnextv2_mlp` | ConvNeXt V2-T | pixelNeRF's MLP |
 | `hiera_mlp` | Hiera-T | pixelNeRF's MLP |
-| `hiera_nerf` | Hiera-T | HieraNeRF bridge and attention decoder |
+| `convnextv2_transformer` | ConvNeXt V2-T | Hiera transformer decoder ([docs/hiera.md](docs/hiera.md)) |
+| `hiera_transformer` | Hiera-T | Hiera transformer decoder |
 
 Every run trains the same number of steps and is scored with 1 and 2
-source views. The two baselines, `pixelnerf_resnet34` and `transnerf_unet`,
-are commented out until their model files exist.
+source views. The baselines, pixelNeRF and TransNeRF, are not trained here:
+the paper quotes the results their own papers report.
 
 **Within 20 hours.** Started with `20h` (below), the script first times the
-three runs together on this machine (about 15 minutes in). It then
+four runs together on this machine (about 15 minutes in). It then
 chooses the step budget itself: the largest of 25,000, 50,000, ... up to
 pixelNeRF's 400,000 whose report is estimated to be ready within 20 hours
-of the start, with a tenth of the time to spare. That report scores 10
-evenly spaced views of each of the first 100 test cars (1,000 views per
-model and number of source views). pixelNeRF's full recipe does not fit:
-400,000 steps and its benchmark, every view of all 704 test cars, take
-about 368 hours on an RTX 4090. After the report, the script goes on to
-that full benchmark (step 3); stop it when the GPU time is up.
+of the start, with a tenth of the time to spare. That report scores every
+view that is not a source view of each of the first 50 test cars (250 views
+per car with 1 source view, 249 with 2), not all 704 test cars of
+pixelNeRF's benchmark: 50 cars of about 250 views each still give a mean
+per car that varies little, and scoring all 704 would leave hardly any of
+the 20 hours for training.
 
 ## Before you start
 
@@ -38,7 +39,7 @@ that full benchmark (step 3); stop it when the GPU time is up.
       recipe cannot be continued. Use a folder that does not exist yet.
 - [ ] **Disk.** At least 20 GB free on the volume that holds the
       repository: the environment, the data (2.4 GB download), the weights
-      and the checkpoints (about 0.75 GB for the three runs).
+      and the checkpoints (about 1 GB for the four runs).
 - [ ] **Internet.** The machine downloads the data, the Hiera-T weights,
       the ConvNeXt V2 weights (Hugging Face) and the VGG16 that LPIPS uses.
 
@@ -49,15 +50,18 @@ On a Run:ai cluster, when you submit the workload:
       container's own disk and not a temporary `emptyDir`. Everything,
       checkpoints included, lives inside the repository folder.
 - [ ] **Large shared memory.** Turn on `--large-shm` ("Increase shared
-      memory size"). Each run needs about 360 MB of `/dev/shm`, about 1.1 GB
-      for the three at once; the default 64 MB is too little, and training
+      memory size"). Each run needs about 360 MB of `/dev/shm`, about 1.5 GB
+      for the four at once; the default 64 MB is too little, and training
       refuses to start.
-- [ ] **At least 30 processors** (each of the three runs uses 9), and
+- [ ] **At least 40 processors** (each of the four runs uses 9), and
       generous main memory. The script limits each process to 4 threads
       (`OMP_NUM_THREADS`), so 48 processors are plenty.
 - [ ] **A fixed GPU share** (for example 0.99) that stays the same until
-      the end, with nothing else scheduled on that GPU. The three runs need
-      up to about 66 GB together. The speeds are only comparable when every
+      the end, with nothing else scheduled on that GPU. The earlier models
+      needed up to about 22 GB each on an RTX 4090, so the four runs may need
+      up to about 90 GB together (the transformer decoder is not measured
+      yet; the trial, see "In the first 20 minutes", shows within minutes
+      whether they fit). The speeds are only comparable when every
       run had the same GPU.
 
 ## 1. Prepare the machine (about 20 minutes)
@@ -109,13 +113,14 @@ The 20 hours count from the first start in that folder (kept in
 
 The script first checks the GPU and prints what the machine gives the runs:
 GPU memory, processors, shared memory. Check these. Then it trains every run
-for 50 steps in `runs/trial`, times the three runs together, prints how long
+for 50 steps in `runs/trial` (all four at once, so a lack of GPU memory
+shows here), times the four runs together, prints how long
 the rest takes for each step budget (also kept in `runs/time_estimate.txt`)
 and the budget it chose. Check, before the first runs reach 5,000 steps:
 
 - [ ] The log says "Chosen for 20h: N steps per run", and
       `runs/steps_per_run` holds that N.
-- [ ] `runs/time_estimate.txt` begins "Measured on this machine (...), 3
+- [ ] `runs/time_estimate.txt` begins "Measured on this machine (...), 4
       runs at the same time". If it says "one run at a time", timing the
       runs together failed (the log says why): the estimate then counts
       them one after another, and N is smaller than it could be.
@@ -143,7 +148,7 @@ that, another budget needs a new output folder.
 - **Progress:** `tail -f runs/proposal_comparison/suite.log` (a line every
   100 steps per run, with the time and the run's name). If a run's time
   per 100 steps there is well above 100 times its "s per training step" in
-  `time_estimate.txt` (where the three were timed together), something
+  `time_estimate.txt` (where the four were timed together), something
   else is using the GPU and the hours will not hold.
 - **After a crash, a restart or a stopped workload:** run the same command
   again (same output folder, same container image, volume at the same
@@ -163,17 +168,12 @@ that, another budget needs a new output folder.
 - **Do not start a second launch on the same folder.** The script refuses
   while another one, or a training process it started, still uses it.
 - **Do not change the GPU share** or run other jobs on the GPU midway.
-- **Do not delete `runs/proposal_comparison_first_100_test_scenes/`**: it
-  is the report on the first 100 test cars, and step 2 does not run again
-  while it exists. Delete it only after adding a model or a seed, so that
-  step 2 trains and scores the new runs.
 
 ## Results
 
 | File | Contents |
 |---|---|
-| `runs/proposal_comparison_first_100_test_scenes/summary.md` | The report within the 20 hours: 10 views of each of the first 100 test cars |
-| `runs/proposal_comparison/summary.md` | While training: the report so far. At the very end: pixelNeRF's full benchmark, every view of all 704 test cars |
+| `runs/proposal_comparison/summary.md` | While training: the report so far. At the end, within the 20 hours: every view of each of the first 50 test cars |
 
 Copy them off the machine before it is shut down, for example without the
 checkpoints:
@@ -181,9 +181,6 @@ checkpoints:
 ```bash
 rsync -a --exclude checkpoints <user>@<server>:3d-scene-reconstruction/runs/ gpu-server-runs/
 ```
-
-**When the GPU time is up** during step 3 (every view of all 704 cars),
-stop it: the report on the first 100 cars is already complete.
 
 ## What matches pixelNeRF
 
@@ -200,6 +197,5 @@ first:
   over the budget (pixelNeRF keeps 1e-4 throughout);
 - the budget is what fits, up to pixelNeRF's 400,000 steps, and the first
   phase lasts three quarters of it;
-- the report within the 20 hours scores 10 of the about 250 non-source
-  views of each of the first 100 test cars. pixelNeRF's full benchmark
-  comes only in step 3.
+- the report scores every non-source view of the first 50 of the 704
+  test cars, not of all of them.

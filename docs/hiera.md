@@ -1,14 +1,30 @@
-# Hiera-T + HieraNeRF
+# Hiera-T and the Hiera transformer decoder
 
-A generalizable NeRF with a Hiera-T encoder, a bridge that keeps one embedding
-per source photo, and a decoder that attends across photos and along rays.
+Two parts that plug into `pixel_aligned_nerf`, the pixelNeRF-style model
+(project each 3D point into the source views, read the image features
+there, decode them into colour and density):
+
+- **`hiera`**, the Hiera-T image encoder, pretrained as a masked autoencoder;
+- **`hiera_transformer`**, a decoder that follows pixelNeRF's decoder but
+  uses Hiera-style transformer blocks along each ray instead of its MLP
+  blocks.
+
+With ConvNeXt V2-T as the other encoder and pixelNeRF's MLP as the other
+decoder, the comparison trains the four combinations:
+
+| Model config | Encoder | Decoder |
+|---|---|---|
+| `configs/models/convnextv2_mlp.yaml` | ConvNeXt V2-T | pixelNeRF's MLP (`pixelnerf_mlp`) |
+| `configs/models/hiera_mlp.yaml` | Hiera-T | pixelNeRF's MLP |
+| `configs/models/convnextv2_transformer.yaml` | ConvNeXt V2-T | Hiera transformer (`hiera_transformer`) |
+| `configs/models/hiera_transformer.yaml` | Hiera-T | Hiera transformer |
+
 Code: [`src/scene_recon/models/hiera/`](../src/scene_recon/models/hiera/).
-Config: [`configs/models/hiera_nerf.yaml`](../configs/models/hiera_nerf.yaml).
 
 ```bash
-scene-recon check-model --config configs/hiera_nerf_smoke_test.yaml   # random weights, seconds
-scene-recon train --config configs/hiera_nerf_smoke_test.yaml         # CPU, synthetic spheres
-scene-recon train --config configs/hiera_nerf_srn_cars.yaml           # needs the weights below
+scene-recon check-model --config configs/hiera_transformer_smoke_test.yaml   # random weights, seconds
+scene-recon train --config configs/hiera_transformer_smoke_test.yaml         # CPU, synthetic spheres
+scene-recon train --config configs/hiera_transformer_srn_cars.yaml           # needs the weights below
 ```
 
 ## Pretrained weights
@@ -57,15 +73,15 @@ but no such evidence is refused. A file cut down to blocks 0 to 9 holds no
 evidence either way and is loaded as it is, so do not cut files down: that
 would also let a larger Hiera through.
 
-`configs/models/hiera_nerf.yaml` and the suite template's `hiera_mlp` run
-load them from `weights/hiera_tiny_224_mae_in1k.pth`, relative to the
+`configs/models/hiera_mlp.yaml` (and `hiera_transformer.yaml`, which builds
+on it) load them from `weights/hiera_tiny_224_mae_in1k.pth`, relative to the
 directory the command is run from (normally the repository root; `weights/`
 is ignored by git). Change `model.encoder.weights` to load them from
 elsewhere. If the file is missing, a run stops before training anything, so
 a model can't silently start from random weights. For the same reason the
 setting is required: an encoder section without `weights` is an error.
 `weights: null` starts from random weights on purpose; it is meant for tests,
-as in `configs/hiera_nerf_smoke_test.yaml`.
+as in `configs/hiera_transformer_smoke_test.yaml`.
 
 The file is also needed to evaluate or profile a trained run, and to resume
 one: the model is built first, loading these weights, and the checkpoint's
@@ -85,120 +101,77 @@ download, cached after the first time.)
 | Fuse (adapter) | Stage 2, 3 and 4 outputs resized bilinearly to the 1/4 grid, stacked with stage 1 (1,440 channels), 1x1 convolution to `num_features`. |
 
 `stage_depths: [1, 2, 7]` builds only stages 1 to 3 (stacked to 672
-channels), the encoder of the first HieraNeRF version, for comparing the
-model with and without the fourth stage.
+channels), the encoder of the first Hiera runs, for comparing the model with
+and without the fourth stage.
 
-Parameters with the defaults (`width: 128`, `num_features: 256`), next to
-the ConvNeXt V2 model it is compared with:
+Parameters of the four models (`num_features: 256`):
 
-| Model | Encoder backbone | Adapter | Bridge + decoder | Total |
+| Model | Encoder backbone | Adapter | Decoder | Total |
 |---|---|---|---|---|
-| `hiera_nerf`, four stages | 27,139,680 | 368,896 | 1,194,244 | 28,702,820 |
-| `hiera_nerf`, three stages | 13,553,760 | 172,288 | 1,194,244 | 14,920,292 |
-| `hiera_mlp` | 27,139,680 | 368,896 | 2,781,700 | 30,290,276 |
 | `convnextv2_mlp` | 27,864,960 | 368,896 | 2,781,700 | 31,015,556 |
+| `hiera_mlp` | 27,139,680 | 368,896 | 2,781,700 | 30,290,276 |
+| `convnextv2_transformer` | 27,864,960 | 368,896 | 2,978,308 | 31,212,164 |
+| `hiera_transformer` | 27,139,680 | 368,896 | 2,978,308 | 30,486,884 |
 
 The network is a re-implementation with the module names of the official
 code. It follows the official code's token order ("unrolling"), which makes
-pooling and mask-unit attention cheap reshapes; `tests/test_hiera_nerf.py`
+pooling and mask-unit attention cheap reshapes; `tests/test_hiera.py`
 checks that this order pools correctly and forms 32x32-pixel mask units.
 
 **Image sides must be multiples of 32** (whole mask units). ShapeNet-SRN's
 128x128 gives a 32x32 feature map with 4x4 mask units.
 
-## Bridge
+## Decoder: the Hiera transformer (`hiera_transformer`)
 
-For each 3D point and each source photo:
+pixelNeRF's decoder turns what each source view shows of a 3D point into the
+point's colour and density: a few fully connected blocks on each view alone,
+an average over the views, a few more blocks, one output layer. Every point
+is decoded on its own. The Hiera transformer decoder keeps this plan and its
+inputs, and replaces each fully connected block with a transformer block
+that also looks at the other samples of the point's ray. The blocks are
+arranged as Hiera arranges its stages on an image: attention within small
+local groups first, then pooling and attention across everything.
 
-- the point is projected into the photo, and the **feature** (encoder map)
-  and **colour** (the photo itself) are read there bilinearly. Hiera's
-  feature grid sits 1.5 pixels up and to the left of an even tiling of the
-  photo (its first layer is a 7x7 convolution with stride 4 and padding 3),
-  which the feature lookup corrects for (`feature_offset`; see
-  [writing_a_model.md](writing_a_model.md#where-an-encoders-feature-grid-sits));
-- the **direction** from the photo's camera to the point is taken in the
-  shared world frame, with its difference to and cosine with the new viewing
-  direction;
-- the point's **depth** in the photo: its distance from the camera, scaled
-  so that the scene bounds near and far (distances along the ray) are 0 and
-  1, and whether the photo **sees** the point at all (in front of the camera
-  and inside the image).
-
-These are combined by a small MLP into one embedding per photo. The point
-itself gets an embedding of its world position (sines and cosines), scaled
-by the scene bounds: positions are divided by half the depth range,
-(far - near) / 2, which is 0.5 for ShapeNet-SRN. The list of photo
-embeddings goes to the decoder unaveraged.
-
-## Decoder (`hiera_ray_attention`)
-
-| Step | Tokens | Result |
+| Step | What happens | Config |
 |---|---|---|
-| 1. Point <-> photos | Self-attention over [point embedding, one embedding per photo], `view_depth` blocks | The point token: the density representation |
-| 2. Ray step | `HieraRayTransformer` over the S samples of each ray | Linear layer, softplus: density |
-| 3. Colour query -> photos | Query: density representation + new viewing direction. Keys: photo features + directions. Values: photo colours. `color_depth` blocks | Colour representation |
-| 4. Ray step | A second `HieraRayTransformer` | Linear layer, sigmoid: RGB |
+| 1. Input layer | As pixelNeRF's: the image feature at the point, the point's position (with sines and cosines) and the ray's direction, both in the source camera's frame, mapped to `width` channels. | `width: 256`, `num_frequencies: 6` |
+| 2. Local blocks, each view alone | Every sample attends to the samples in its group of `window_size` neighbours along the ray, as Hiera's first stages attend within a mask unit. | `local_depth: 3`, `window_size: 8` |
+| 3. Average over the views | As pixelNeRF's, so any number of views works. Like pixelNeRF's, it includes views that cannot see the point. | |
+| 4. Pooled blocks | Neighbouring pairs of samples are merged into one token (a learnt linear map of the pair), the merged tokens attend across the whole ray, and each is copied back to its two samples and combined with their own tokens. Hiera likewise pools its tokens and attends globally in its later stages. | `global_depth: 2` |
+| 5. Output layer | Red, green, blue (sigmoid) and density (softplus), as pixelNeRF's. | |
 
-The Hiera-style ray step: attention within groups of `ray_window_size`
-consecutive samples; neighbouring pairs merged into one token; attention
-across the half-length ray; each merged token copied back to its two samples
-and fused with their local tokens. The position along the ray is added with
-sines and cosines before each ray step. It is measured as the signed
-distance along the ray from the point nearest the world origin, scaled like
-positions, because `query_field` receives points but not ray origins.
+Every block is a standard pre-norm transformer block: multi-head
+self-attention (`num_heads: 4`), then an MLP (`mlp_ratio: 2.0`), each with
+a residual connection. The five blocks (three before the average, two
+after) mirror pixelNeRF's five blocks (three before, two after), and the
+decoder is about as large: 2,978,308 parameters against 2,781,700.
+Attention costs little next to the blocks' MLPs: each sample attends to its
+group of 8 in the local blocks, and each merged token to the 32 (coarse
+pass, 64 samples) or 48 (fine pass, 96 samples) merged tokens of its ray in
+the pooled blocks.
 
-Photos that do not see a point are left out of the attention in steps 1 and
-3; when no photo sees it, all are used, so the result is always defined.
+`pixel_aligned_nerf` hands the decoder the samples of each ray together,
+ordered from near to far as the renderer gives them; the samples of one ray
+never see another ray. One decoder serves both rendering passes (coarse
+and fine), as the MLP decoder does.
 
 ## Decisions made in the implementation
 
-These points were open in the description and are easy to change:
-
-- **One network for both rendering passes**: `level` is ignored. pixelNeRF
-  uses two; the pipeline allows either.
+- **The same inputs and average as pixelNeRF's decoder**, so that the
+  `mlp` and `transformer` models differ in the blocks alone.
+- **No separate position along the ray**: each sample's input already
+  holds its position in the source camera's frame, its depth included.
 - **Merging along the ray** is a learnt linear map of each pair of samples
-  (as in Swin's patch merging), not Hiera's max-pooling.
-- **The colour query** uses the output of the density ray step (step 2), not
-  the raw output of step 1.
-- **The keys of step 3** include the photo's normalised depth along with its
-  directions.
+  (as in Swin's patch merging), not Hiera's max-pooling. A ray with an odd
+  number of samples has its last sample merged with zeros.
+- **One output layer** for colour and density together, as pixelNeRF's.
 
 ## Training
 
-The pipeline already provides what the description asks of rendering and
-training: alpha compositing along the ray (`rendering/volume.py`), the
-squared-error loss, and end-to-end training. Parameter groups: `encoder` (the
-pretrained backbone), `adapter`, `bridge` and `decoder` (from scratch).
-`configs/hiera_nerf_srn_cars.yaml` trains them all at the base learning
-rate, like the comparison.
-
-Parts of the description that are pipeline settings or not yet in the pipeline:
-
-- **8 to 12 source photos per target view**: set
-  `training.num_source_views: [8, 9, 10, 11, 12]`, the same for
-  `training.first_phase_num_source_views` (or `training.first_phase_steps: 0`),
-  and `training.views_per_scene` to at least 13 (ShapeNet-SRN training
-  scenes have 50 views). The
-  comparison follows pixelNeRF: it trains with 2 source views for the first
-  three quarters of the steps, then with 1 or 2, and evaluates with 1 and 2
-  (`training` and `evaluation.source_view_sets` in `configs/base.yaml`). Memory in the decoder grows with the
-  number of photos, so lower `training.rays_per_scene` if needed.
-- **Train with more than one source photo.** With a single photo, the colour
-  attention of step 3 has one key, so its weight is always 1 and its scoring
-  layers get no gradient. The comparison trains with 2 photos most of the
-  time (see above), which trains them.
-- **The training PSNR is optimistic.** Training rays are drawn from all
-  loaded views, source views included, as in pixelNeRF
-  ([pipeline.md](pipeline.md#rendering-details)). On a source view's ray,
-  step 3 can read the very pixel it is asked to predict. Validation and
-  evaluation render only views that are not sources, so their numbers are
-  not affected.
-- **Mixed datasets** (indoor video, camera rigs, phone scans, synthetic
-  objects): the pipeline has loaders for ShapeNet-SRN and the synthetic spheres
-  only. Each new dataset needs a loader in `src/scene_recon/data/`, and
-  mixing them needs a combined training split.
-- **Per-scene fine-tuning** is not in the pipeline. Rendering new scenes with
-  no extra training is what `scene-recon evaluate` does.
+Every part trains together from the first step, at the comparison's base
+learning rate. Parameter groups: `encoder` (the pretrained backbone),
+`adapter` (the 1x1 convolution that fuses the encoder's stages) and
+`decoder`, both from scratch.
 
 Evaluation renders full images in chunks of `renderer.ray_chunk_size` rays
 (2048 in `configs/base.yaml`, the same for every run of a suite); lower it

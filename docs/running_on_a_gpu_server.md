@@ -16,25 +16,26 @@ nothing specific to it. They were tried on a Windows machine with an RTX
 flowchart LR
     setup["setup_linux.sh<br/>environment, weights,<br/>data, tests"] --> check["0. check<br/>GPU works"]
     check --> trial["1. trial<br/>50 steps per run,<br/>time estimate"]
-    trial --> train["2. comparison<br/>train to the step budget,<br/>score 10 views of 100 test scenes"]
-    train --> full["3. score every view<br/>of all 704 test scenes"]
+    trial --> train["2. comparison<br/>train to the step budget,<br/>score every view of 50 test scenes"]
 ```
 
 | Step | What it does | On an RTX 4090 |
 |---|---|---|
 | 0 | Checks that PyTorch can use the GPU; prints what the machine gives the runs | seconds |
 | 1 | A 50-step trial of every run with every stage, in `runs/trial`, so that a problem with the machine shows up early; then, once, an estimate of how long the rest takes on this machine and, with `20h`, the choice of the step budget (see "Choosing the step budget") | 15 min |
-| 2 | The comparison: training every run to the step budget, scores on 10 evenly spaced views of each of the first 100 test scenes, speed | with `20h`, what fits in the hours left |
-| 3 | pixelNeRF's full benchmark: every view that is not a source view, of all 704 test scenes | 277 h, one run at a time |
+| 2 | The comparison: training every run to the step budget, scores on every view that is not a source view of each of the first 50 test scenes, speed | with `20h`, what fits in the hours left |
 
 pixelNeRF's full recipe does not fit in 20 hours: on an RTX 4090 in full
 float32 (`experiment.float32_matmul_precision=highest`), one run at a time,
-400,000 steps per run and its full benchmark take about 368 hours. Scoring
-takes most of it: the benchmark renders about 350,000 views per model, 0.7
-to 1.3 s each. So step 2 scores 10 views of each of 100 test scenes, 1,000
-per model and number of source views, and with `20h` the runs train as
-many steps as fit. The three runs train and are scored at the same time
-(`parallel_runs: 3`) and are timed that way. A GH200 should be faster:
+400,000 steps per run and its full benchmark (every view of all 704 test
+scenes) took about 368 hours for three models. Scoring takes most of it:
+the benchmark renders about 350,000 views per model, 0.7 to 1.3 s each. So
+step 2 scores the first 50 test scenes (`evaluation.num_scenes: 50` in
+`configs/base.yaml`), every view of them that is not a source view: about
+25,000 views per model, which on an RTX 4090 alone would take about 7 hours
+per model. With `20h` the runs train as many steps as fit in what is left.
+The four runs train and are scored at the same time (`parallel_runs: 4`)
+and are timed that way. A GH200 should be faster:
 `float32_matmul_precision: high` in `configs/base.yaml` lets its tensor
 cores compute the matrix products in TensorFloat-32. (On the RTX 4090
 itself, a short test with it rendered 20 to 35% more frames per second.)
@@ -58,15 +59,16 @@ encoders is not the architecture's alone.
 Everything else follows pixelNeRF's code too: each step draws its rays
 from all 50 views of a car, the rays pass through pixelNeRF's pixel centres,
 each ray takes 64 samples and then 32 more, 16 of them around the depth the
-first 64 found, and the scores cover every view of every test scene that is
+first 64 found, and the scores cover every view of a test scene that is
 not a source view (250 or 249 per scene), each render rounded down to 8 bits
 as pixelNeRF's saved images are, with the samples along its rays drawn at
 random as in pixelNeRF (from numbers fixed by the seed, so that the scores
 can be reproduced). The one difference, the same for every model: the
 learning rate rises over the first 2,000 steps and then falls tenfold over
-the budget (pixelNeRF keeps 1e-4 throughout). TransNeRF published no
-results on SRN cars and was built for 8 to 12 source views, so it is
-trained here like every other model, not compared with its paper.
+the budget (pixelNeRF keeps 1e-4 throughout). One more difference, to save
+time: only the first 50 of the 704 test scenes are scored. The baselines,
+pixelNeRF and TransNeRF, are not trained here: the paper quotes the results
+their own papers report.
 
 ## Choosing the step budget
 
@@ -78,12 +80,12 @@ bash scripts/run_comparison.sh runs 20h
 ```
 
 After its trial (step 1), `run_comparison.sh` times a few training steps
-and scored views of every run on this machine, the three runs at the same
+and scored views of every run on this machine, the four runs at the same
 time as they will train, and writes how long the rest would take, for
 budgets of 25,000, 50,000, ... up to 400,000 steps per run, into
 `runs/time_estimate.txt`. It prints that file every time it starts. It then
 chooses the largest budget whose report after step 2 (every run trained,
-scored on 10 views of each of the first 100 test scenes, and profiled) is
+scored on every view of the first 50 test scenes, and profiled) is
 estimated to be ready within 20 hours of the first start in this folder
 (kept in `runs/started_at`), with a tenth of the time to spare. If even
 25,000 steps do not fit, it says so and trains 25,000.
@@ -125,7 +127,7 @@ The estimate can also be made by hand, for any budgets, once the setup is
 done (one line; add `--set` options as the script does):
 
 ```bash
-scene-recon estimate-time --config configs/suites/proposal_comparison.yaml --steps 200000 400000 --first-scenes 100 --first-target-views 10 --set experiment.device=cuda
+scene-recon estimate-time --config configs/suites/proposal_comparison.yaml --steps 200000 400000 --set experiment.device=cuda
 ```
 
 ## On a Run:ai cluster
@@ -150,10 +152,13 @@ Nothing in the configs has to change for that, but these things matter:
   image's Python, and the report marks each comparison whose evaluations
   were scored with different software.
 - **The GPU share.** A share of 0.99 gets 99% of the GPU's memory, about
-  95 GB of a 96 GB GH200. On an RTX 4090 a run needed at most 22 GB
-  (PyTorch's peak, for hiera_nerf); a GH200 should need about
-  the same, so the three runs that train at once need up to about 66 GB.
-  With less than that, set `parallel_runs` in the suite file to what fits.
+  95 GB of a 96 GB GH200. On an RTX 4090 a run of the earlier models
+  needed at most 22 GB (PyTorch's peak, for the first Hiera attention
+  decoder); the transformer decoder is not measured yet. A GH200 should
+  need about the same, so the four runs that train at once may need up to
+  about 90 GB; the trial of step 1 trains them together and shows within
+  minutes whether they fit. With less memory, set `parallel_runs` in the
+  suite file to what fits.
   A share divides the memory, but not necessarily the computing
   time: depending on how the cluster is set up, another workload placed in
   the remaining 1% takes turns on the GPU while both compute. Training then
@@ -164,12 +169,10 @@ Nothing in the configs has to change for that, but these things matter:
   speeds of a comparison are only comparable when every run was measured
   with the same share. If it does change, delete every run's
   `profile.json` so that all are measured again the same way; the
-  training hours stay a mix. The copy of the report on the first 100 test
-  scenes keeps the speeds measured before the change; its quality scores
-  stay valid.
+  training hours stay a mix.
 - **Shared memory.** The 8 processes that load a run's batches pass them
-  through `/dev/shm`: about 360 MB per run on the GH200, about 1.1 GB for
-  the three that train at once, far more than the 64 MB a
+  through `/dev/shm`: about 360 MB per run on the GH200, about 1.5 GB for
+  the four that train at once, far more than the 64 MB a
   container usually gets by default. So turn on large shared memory when
   you submit the workload (`--large-shm`, or "Increase shared memory size"
   in its settings). Training checks this before it starts and, if too
@@ -178,7 +181,7 @@ Nothing in the configs has to change for that, but these things matter:
   RTX 4090 machine one process took 142 ms to load them; 8 loading
   processes had a batch ready every 27 ms, against 110 to 150 ms per
   training step. Each run uses 9 processors (8 loading, 1 training), so give
-  the workload at least 30 for the three runs at once; 48 do no harm.
+  the workload at least 40 for the four runs at once; 48 do no harm.
   `run_comparison.sh` limits each process to 4 threads (`OMP_NUM_THREADS`):
   otherwise each would start one per processor of the whole machine, not
   of the container's share.
@@ -194,7 +197,7 @@ How long the whole comparison takes on this machine is in
 `runs/time_estimate.txt` after step 1 (see "Choosing the step budget").
 Training then shows it: `runs/proposal_comparison/suite.log` logs every
 100 steps of each run, with the time and the run's name. If a run's time per 100 steps in `suite.log` is well above 100 times its
-"s per training step" in `time_estimate.txt` (where the three were timed
+"s per training step" in `time_estimate.txt` (where the four were timed
 together), something else is using the GPU and the hours will not hold.
 
 If the container has no `tmux`, start the comparison in the background
@@ -285,15 +288,13 @@ the comparison by hand, each on one line, from the repository folder:
 ```bash
 export OMP_NUM_THREADS=4   # as run_comparison.sh does: see "Processors and memory"
 C=configs/suites/proposal_comparison.yaml; S="experiment.output_dir=runs experiment.device=cuda"
-scene-recon run-suite --config $C --set $S evaluation.num_scenes=100 evaluation.num_target_views=10   # 2. train, score 100 test scenes
-scene-recon run-suite --config $C --set $S                                                         # 3. score every test scene
+scene-recon run-suite --config $C --set $S   # 2. train, score the first 50 test scenes, measure speed
 ```
 
 For another step budget N, add `training.num_steps=N
-optimization.decay_steps=N training.first_phase_steps=M` to both `--set`,
-with M three quarters of N. Every command carries on where it stopped when
-run again. Before step 3, copy `runs/proposal_comparison/summary.md` aside:
-it is the report on the first 100 test scenes, which step 3 replaces.
+optimization.decay_steps=N training.first_phase_steps=M` to `--set`,
+with M three quarters of N. The command carries on where it stopped when
+run again.
 
 ## 2. Start the comparison
 
@@ -328,8 +329,7 @@ prints how long the rest will take and the step budget it chose (see
 
 | File | Contents |
 |---|---|
-| `runs/proposal_comparison_first_100_test_scenes/summary.md` | The report after step 2, within the hours given: quality on 10 views of each of the first 100 test scenes, cost, paired comparisons, figures |
-| `runs/proposal_comparison/summary.md` | The report so far while training; after step 3, the same on pixelNeRF's full benchmark |
+| `runs/proposal_comparison/summary.md` | The report so far while training; after step 2, within the hours given: quality on every view of the first 50 test scenes, cost, paired comparisons, figures |
 
 A cloud instance's disk is usually deleted with the instance. Copy the
 results to your own computer before shutting it down, for example without
@@ -350,22 +350,17 @@ rsync -a --exclude checkpoints <user>@<server>:3d-scene-reconstruction/runs/ gpu
 - **The script stopped with an error.** The last lines name the problem;
   the suite logs (`runs/*/suite.log`) have the details. Fix it and run the
   same command again: finished work is kept.
-- **Not enough time left.** Every run has scores on 10 views of each of
-  100 test scenes after step 2. Step 3 may be stopped (`Ctrl-c`) and those
-  used instead; they are kept in
-  `runs/proposal_comparison_first_100_test_scenes/`. Once that folder
-  exists, step 2 is not run again; after changing the comparison (another
-  model, another seed), delete it to have step 2 run again. Scoring
-  settings never need training again: for example 10 views of all 704
-  scenes (`--set evaluation.num_target_views=10` in step 3 run by hand)
-  take about seven times as long as step 2's scoring.
+- **Not enough time left for the scoring.** Scoring settings never need
+  training again: with training finished, step 2 run by hand with fewer
+  views, for example `--set evaluation.num_target_views=25`, scores 25
+  evenly spaced views of each of the 50 test scenes instead of about 250.
 - **Time to spare at the end.** The step budget is best chosen at the
-  start (see "Choosing the step budget"). After step 3, more training steps
-  can still be asked for: run steps 2 and 3 again by hand with
+  start (see "Choosing the step budget"). After step 2, more training steps
+  can still be asked for: run step 2 again by hand with
   `--set optimization.decay_steps=<budget> training.first_phase_steps=<three quarters of it> training.num_steps=<more steps>`,
   where `<budget>` is the number in `runs/steps_per_run`. Every run
   continues; the learning rate keeps falling past
-  `optimization.decay_steps`. Keep running steps 2 and 3 by hand with the
+  `optimization.decay_steps`. Keep running step 2 by hand with the
   same `--set` from then on.
 - **Running the steps by hand.** The commands are at the top of
   `configs/suites/proposal_comparison.yaml`.

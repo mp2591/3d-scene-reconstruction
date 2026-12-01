@@ -14,10 +14,12 @@ selected by name in a YAML file. A whole comparison is described by one suite
 file: list the runs, start one command, and get every checkpoint, the test
 metrics, a comparison table and the plots.
 
-> **Models included:** `pixel_aligned_nerf` (ConvNeXt V2 encoder, pixelNeRF
-> MLP decoder; `configs/models/convnextv2_mlp.yaml`) and `hiera_nerf`
-> (Hiera-T encoder, HieraNeRF bridge and attention decoder;
-> [`docs/hiera_nerf.md`](docs/hiera_nerf.md)). `tiny_pixel_aligned_nerf` is
+> **Models included:** `pixel_aligned_nerf`, built from an encoder
+> (ConvNeXt V2-T or Hiera-T) and a decoder (pixelNeRF's MLP, or the Hiera
+> transformer decoder; [`docs/hiera.md`](docs/hiera.md)). The comparison
+> trains the four combinations: `configs/models/convnextv2_mlp.yaml`,
+> `hiera_mlp.yaml`, `convnextv2_transformer.yaml` and
+> `hiera_transformer.yaml`. `tiny_pixel_aligned_nerf` is
 > a few small layers that exist to test the pipeline. It must not be used
 > for reported results.
 
@@ -341,7 +343,7 @@ must produce what every decoder expects**. Agree on a convention, for example
 "every encoder has a `num_features` attribute and returns a list of feature
 maps", or adapt inside the top-level model.
 
-The models built this way (`pixel_aligned_nerf`, `hiera_nerf`,
+The models built this way (`pixel_aligned_nerf`,
 `tiny_pixel_aligned_nerf`) need four attributes of their encoder, which
 `build_encoder` checks: `num_features`; `adapter`, the module holding the
 layers the encoder adds on top of pretrained weights (`None` if there are
@@ -459,7 +461,7 @@ docs/
   writing_a_model.md     The model contract in full.
   configuration.md       How config files are composed and validated.
   suites.md              Running and comparing many experiments from one file.
-  hiera_nerf.md          The Hiera-T + HieraNeRF model.
+  hiera.md               The Hiera-T encoder and the Hiera transformer decoder.
   running_on_a_gpu_server.md   Setting up a Linux GPU machine and running the whole comparison.
 scripts/
   setup_linux.sh         Prepares a Linux GPU machine: environment, weights, data, tests.
@@ -476,7 +478,7 @@ src/scene_recon/
   models/                The model contract and input normalisation; your models go here.
     testing/             The tiny testing model.
     pixelnerf/           ConvNeXt V2 encoder and pixelNeRF MLP decoder.
-    hiera/               Hiera-T encoder, HieraNeRF bridge and attention decoder.
+    hiera/               Hiera-T encoder and Hiera transformer decoder.
   losses.py  metrics.py  optim.py  checkpoints.py
   training.py            The training loop.
   evaluation.py          Novel-view evaluation.

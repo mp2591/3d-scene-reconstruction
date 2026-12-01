@@ -369,7 +369,7 @@ no longer tile the image. So each encoder rejects other sizes: multiples of
 32 for `convnextv2` and `hiera`, of 2 for `tiny_conv` (ShapeNet-SRN's 128x128
 suits all three). A wrong `feature_offset` raises no
 error; the features are simply read a little off, consistently, so measure
-it. `tests/test_hiera_nerf.py` shows how: an image whose values are the pixel
+it. `tests/test_hiera.py` shows how: an image whose values are the pixel
 coordinates, a first layer that copies its centre pixel, and a lookup that
 must return the coordinates it was given. Colours read from the source photos
 themselves use no offset.

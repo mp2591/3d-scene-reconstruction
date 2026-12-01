@@ -6,7 +6,7 @@
 # Its decoder section is the one of hiera_transformer.yaml; keep the two
 # identical, so that the two models differ only in the encoder.
 #
-# The decoder is about as large as convnextv2_mlp's (2.9 million parameters
+# The decoder is about as large as convnextv2_mlp's (3.0 million parameters
 # against 2.8 million) and has the same five blocks, three on each view alone
 # and two after the average.
 
