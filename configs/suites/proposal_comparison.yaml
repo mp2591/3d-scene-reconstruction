@@ -1,28 +1,28 @@
 # The comparison of the project proposal, ready to run. Each run is one
-# encoder-decoder combination. All runs are trained on the same data, at the
-# same time, with the same recipe, and scored the same way (docs/suites.md).
+# encoder-decoder combination: two encoders (ConvNeXt V2-T, Hiera-T) times two
+# decoders (pixelNeRF's MLP, the Hiera transformer decoder). All runs are
+# trained on the same data, at the same time, with the same recipe, and
+# scored the same way (docs/suites.md).
 #
 # The recipe is pixelNeRF's for ShapeNet-SRN (configs/base.yaml): 400,000
 # steps of 4 scenes and 128 rays, the learning rate 1e-4 for every part of
 # every model, two source views and rays from the box around the car for the
 # first 300,000 steps, then one or two source views and the whole image. No
 # model is tuned: the runs differ in the model alone, each encoder starting
-# from its published pretrained weights. Scoring is pixelNeRF's benchmark:
-# every view of every test scene that is not a source view.
+# from its published pretrained weights. Scoring follows pixelNeRF's benchmark
+# on the first 50 test scenes: every view of them that is not a source view
+# (evaluation in configs/base.yaml).
 #
 # To finish within 20 hours, scripts/run_comparison.sh trains fewer steps
-# (as many as fit, with the schedule scaled to them) and first scores 10
-# views of each of the first 100 test scenes (START_TRAINING.md).
-# The baselines (pixelNeRF, TransNeRF) are trained here with the same recipe,
-# not taken from their papers.
+# (as many as fit, with the schedule scaled to them; START_TRAINING.md).
+# The baselines (pixelNeRF, TransNeRF) are not trained here: the paper quotes
+# the results their own papers report.
 #
 # Run it with scripts/run_comparison.sh, which does everything in order and
 # can be left alone (docs/running_on_a_gpu_server.md):
 #   1. a short trial of every run, in a folder of its own, and an estimate of
 #      how long the rest takes on the machine;
-#   2. this file, scored on the first 100 test scenes, so that every run has
-#      results as early as possible;
-#   3. this file again, scored on every test scene.
+#   2. this file: training, scoring on the first 50 test scenes, speed.
 # scripts/run_comparison.sh can train another step budget (its second
 # argument); it then replaces training.num_steps, optimization.decay_steps
 # and training.first_phase_steps (three quarters of the budget, rounded up).
@@ -46,23 +46,20 @@
 # A quick try of this file alone, in a folder that can be deleted afterwards:
 #
 #   scene-recon run-suite --config configs/suites/proposal_comparison.yaml --set training.num_steps=200 training.validate_every=100 evaluation.num_scenes=5 experiment.output_dir=runs/trial
-#
-# The two baselines are commented out until the team adds their model files
-# (configs/models/*.yaml) and the networks they describe; uncomment each one
-# then. pixelnerf_resnet34 stays first, as the reference; until it exists the
-# reference is convnextv2_mlp. transnerf_unet is listed last, so that
-# uncommenting it first does not make it the reference.
 
 suite_name: proposal_comparison
 stages: [train, evaluate, profile]
 # One seed for now. Listing it keeps every run in <run>/seed_0/, so that more
 # seeds ([0, 1, 2]) can be added later without moving or retraining seed 0.
 seeds: [0]
-# Train and score the three runs at the same time, each in a process of its
-# own. Each needs at most about 22 GB of GPU memory, so three fit on the
-# GH200's 96 GB. Rendering speed is still measured one run at a time, at the
-# end. On a GPU with 24 GB, set this to 1.
-parallel_runs: 3
+# Train and score the four runs at the same time, each in a process of its
+# own. On an RTX 4090 each of the earlier models needed at most about 22 GB of
+# GPU memory (the transformer decoder is not measured yet), so four should fit
+# on the GH200's 96 GB; scripts/run_comparison.sh trains all four together
+# for a few steps first, so a lack of memory shows up within minutes.
+# Rendering speed is still measured one run at a time, at the end. On a GPU
+# with 24 GB, set this to 1.
+parallel_runs: 4
 # While they train, the report (runs/proposal_comparison/summary.md) is
 # rewritten this often, with every run's loss and validation curves so far.
 report_every_minutes: 30
@@ -72,30 +69,19 @@ common:
 
 # The first run is the reference: every other run is compared with it scene by scene.
 runs:
-  # (1) Baseline pixelNeRF: ResNet-34 encoder, MLP decoder with average pooling over views.
-  #     Uncomment once configs/models/pixelnerf_resnet34.yaml exists.
-  # pixelnerf_resnet34:
-  #   base: ../models/pixelnerf_resnet34.yaml
-
-  # (2) Encoder ablations: the modern backbones with the same pixelNeRF-style
-  #     decoder (pixelnerf_mlp). The network differs only in the encoder.
+  # (1) pixelNeRF's MLP decoder (pixelnerf_mlp), two encoders: the runs differ
+  #     only in the encoder.
   convnextv2_mlp:
-    base: ../models/convnextv2_mlp.yaml   # ConvNeXt V2-T, pretrained weights via timm
+    base: ../models/convnextv2_mlp.yaml          # ConvNeXt V2-T, pretrained weights via timm
 
   hiera_mlp:
-    base: ../models/hiera_mlp.yaml        # convnextv2_mlp with Hiera-T as the encoder; needs the
-                                          # Hiera-T weights (docs/hiera_nerf.md)
+    base: ../models/hiera_mlp.yaml               # Hiera-T; needs the Hiera-T weights (docs/hiera.md)
 
-  # (3) End-to-end modernised model (issue #5): Hiera-T encoder with the HieraNeRF
-  #     bridge and the Hiera-style attention decoder (docs/hiera_nerf.md). Like
-  #     hiera_mlp, it needs the Hiera-T weights at weights/hiera_tiny_224_mae_in1k.pth;
-  #     without them the suite stops before training anything.
-  hiera_nerf:
-    base: ../models/hiera_nerf.yaml
+  # (2) The Hiera transformer decoder (hiera_transformer, docs/hiera.md), the
+  #     same two encoders. convnextv2_transformer differs from convnextv2_mlp
+  #     only in the decoder, and hiera_transformer from hiera_mlp.
+  convnextv2_transformer:
+    base: ../models/convnextv2_transformer.yaml
 
-  # (4) Baseline TransNeRF: U-Net encoder, cross-view and ray attention decoders.
-  #     It was built for 8 to 12 source views of real scenes; here it gets the
-  #     same 1 or 2 views of SRN cars as every other model.
-  #     Uncomment once configs/models/transnerf_unet.yaml exists.
-  # transnerf_unet:
-  #   base: ../models/transnerf_unet.yaml
+  hiera_transformer:
+    base: ../models/hiera_transformer.yaml       # needs the Hiera-T weights, as hiera_mlp

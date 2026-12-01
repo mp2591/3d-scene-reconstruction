@@ -1,0 +1,24 @@
+# ConvNeXt V2-T with the Hiera transformer decoder (docs/hiera.md).
+#
+# convnextv2_mlp.yaml with another decoder: pixelNeRF's plan (each source
+# view alone, then the average over the views, then more blocks), with
+# Hiera-style transformer blocks along each ray instead of the MLP blocks.
+# Its decoder section is the one of hiera_transformer.yaml; keep the two
+# identical, so that the two models differ only in the encoder.
+#
+# The decoder is about as large as convnextv2_mlp's (2.9 million parameters
+# against 2.8 million) and has the same five blocks, three on each view alone
+# and two after the average.
+
+base: convnextv2_mlp.yaml
+
+model:
+  decoder:                  # naming another decoder replaces the whole decoder section
+    name: hiera_transformer
+    width: 256              # channels of every token
+    num_heads: 4
+    num_frequencies: 6      # sine/cosine encoding of positions, as pixelnerf_mlp
+    window_size: 8          # samples per local group in the local blocks
+    local_depth: 3          # blocks on each source view alone (pixelnerf_mlp: 3)
+    global_depth: 2         # blocks across the pooled ray after the average (pixelnerf_mlp: 2)
+    mlp_ratio: 2.0          # hidden width of each block's MLP, relative to width

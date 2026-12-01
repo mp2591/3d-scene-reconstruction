@@ -62,7 +62,7 @@ class PixelAlignedNeRF(ReconstructionModel):
         # not depend on how many the encoder used: two runs that differ only in
         # their encoder start with the same decoder (if their encoders have
         # equal num_features). The encoder draws first from the global
-        # generator, as in hiera_nerf, so a shared encoder starts the same too.
+        # generator, so a shared encoder starts the same too.
         with seeded_random_numbers(part_seed("decoder")):
             self.decoder = DECODERS.build(decoder, num_features=self.encoder.num_features)
 
@@ -86,7 +86,13 @@ class PixelAlignedNeRF(ReconstructionModel):
             scene_encoding.feature_maps, pixels, scene_encoding.image_size, feature_offset=self.encoder.feature_offset
         )
 
-        rgb, density = self.decoder(features, points_camera, directions_camera)
+        # The decoder gets the points of each ray together, ordered from near
+        # to far, so that it can look along the ray (hiera_transformer does;
+        # pixelnerf_mlp treats every point on its own).
+        def along_rays(values: Tensor) -> Tensor:  # (B, V, R * S, C) -> (B, V, R, S, C)
+            return values.unflatten(2, (num_rays, num_samples))
+
+        rgb, density = self.decoder(along_rays(features), along_rays(points_camera), along_rays(directions_camera))
         return FieldOutput(
             rgb=rgb.reshape(batch_size, num_rays, num_samples, 3),
             density=density.reshape(batch_size, num_rays, num_samples),

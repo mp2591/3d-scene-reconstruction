@@ -12,8 +12,8 @@ architectures being compared in the proposal::
     runs:                         # executed in this order
       pixelnerf_resnet34:
         base: ../models/pixelnerf_resnet34.yaml
-      hiera_nerf:
-        base: ../models/hiera_nerf.yaml
+      hiera_transformer:
+        base: ../models/hiera_transformer.yaml
         optimization:
           group_overrides: {encoder: {learning_rate: 1.0e-5}}
 
@@ -30,7 +30,7 @@ seed. For a given seed, all runs are still trained on identical data. The
 report then shows each run's mean and spread over its seeds (see
 ``scene_recon.comparison``).
 
-An optional ``parallel_runs: 3`` trains and scores up to that many runs at
+An optional ``parallel_runs: 4`` trains and scores up to that many runs at
 the same time, each in a process of its own on the same GPU. Their results
 are the same as one after another. Rendering speed is not: it is measured
 afterwards, one run at a time, with the GPU to itself. Without the key, runs

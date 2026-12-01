@@ -165,7 +165,7 @@ def _started_from(group: GroupResult, sha256: str) -> GroupResult:
 
 
 def test_the_report_warns_when_runs_started_from_different_versions_of_the_same_weights():
-    runs = [_started_from(_group("hiera_mlp", {}), "1" * 64), _started_from(_group("hiera_nerf", {}), "2" * 64)]
+    runs = [_started_from(_group("hiera_mlp", {}), "1" * 64), _started_from(_group("hiera_transformer", {}), "2" * 64)]
 
     text = "\n".join(_differences_section(runs, {}, multiple_seeds=False))
 
@@ -174,8 +174,8 @@ def test_the_report_warns_when_runs_started_from_different_versions_of_the_same_
 
 
 def test_the_report_lists_the_pretrained_weights_without_a_warning_when_they_agree():
-    runs = [_started_from(_group("hiera_mlp", {}), "1" * 64), _started_from(_group("hiera_nerf", {}), "1" * 64)]
-    differences = {"model.name": {"hiera_mlp": "pixel_aligned_nerf", "hiera_nerf": "hiera_nerf"}}
+    runs = [_started_from(_group("hiera_mlp", {}), "1" * 64), _started_from(_group("hiera_transformer", {}), "1" * 64)]
+    differences = {"model.decoder.name": {"hiera_mlp": "pixelnerf_mlp", "hiera_transformer": "hiera_transformer"}}
 
     text = "\n".join(_differences_section(runs, differences, multiple_seeds=False))
 

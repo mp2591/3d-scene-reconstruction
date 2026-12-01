@@ -6,12 +6,12 @@
 #   bash scripts/run_comparison.sh runs 20h
 #
 # "runs" is the output folder (relative to the repository, or absolute).
-# "20h" asks for the first report within 20 hours of the first start in this
+# "20h" asks for the report within 20 hours of the first start in this
 # folder: after timing every run on this machine (step 1), the script chooses
 # the step budget itself, the largest of 25,000, 50,000, ... up to the suite's
-# whose first report is estimated to be ready in time, with a tenth of the
-# time to spare (the estimate leaves out starting the runs and writing their
-# checkpoints). Once chosen, the budget is kept in the folder.
+# whose report (training, scoring and speed) is estimated to be ready in time,
+# with a tenth of the time to spare (the estimate leaves out starting the runs
+# and writing their checkpoints). Once chosen, the budget is kept in the folder.
 #
 #   bash scripts/run_comparison.sh runs [STEPS_PER_RUN]
 #
@@ -39,15 +39,10 @@
 #      (scene-recon estimate-time), kept in <output>/time_estimate.txt. To
 #      change the budget, stop the script (Ctrl-c) and start it again with
 #      another STEPS_PER_RUN before the first run has saved its first checkpoint.
-#   2. The comparison: training to the end, scores on 10 evenly spaced views
-#      of each of the first 100 test scenes, speed. A copy of that report is kept in
-#      <output>/proposal_comparison_first_100_test_scenes/. Once that copy
-#      exists, this step is not run again (it would undo step 3's scores):
-#      after changing the comparison, delete the copy to make it again.
-#   3. The comparison scored on every view of every test scene, as
-#      pixelNeRF's benchmark: the final report is
-#      <output>/proposal_comparison/summary.md. It takes far longer than
-#      steps 1 and 2; stop it when the GPU time is up.
+#   2. The comparison: training to the end, scores on every view of the
+#      first 50 test scenes that is not a source view (evaluation in
+#      configs/base.yaml), speed. The report is
+#      <output>/proposal_comparison/summary.md.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -69,8 +64,6 @@ elif [ -n "$asked" ]; then
     exit 2
 fi
 comparison=configs/suites/proposal_comparison.yaml
-first_scenes=100   # test scenes scored first, so that every run has results early
-first_views=10     # views of each of them, evenly spaced, of the 250 that pixelNeRF's benchmark scores
 safety=0.9         # share of the hours that the estimate may fill when the budget is chosen (see the top)
 
 # Settings given to every command: where the results go, and the GPU.
@@ -124,8 +117,8 @@ source .venv/bin/activate
 export HF_HOME="${HF_HOME:-$PWD/weights/huggingface}"
 export TORCH_HOME="${TORCH_HOME:-$PWD/weights/torch}"
 # Without a limit, every PyTorch process starts one thread per processor of the whole machine
-# (72 on a GH200), not of the container's share: three training processes would start over 200
-# threads for 48 processors, beside their 24 loading processes (one thread each). 4 each is
+# (72 on a GH200), not of the container's share: four training processes would start almost 300
+# threads for 48 processors, beside their 32 loading processes (one thread each). 4 each is
 # plenty: the GPU does the work. Changing it never changes what is trained.
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
 
@@ -221,7 +214,7 @@ else
 fi
 warn_if_container_disk . "$output"
 # Also prints what this machine gives the runs. In a container with a share of a GPU (Run:ai)
-# the memory is that share; a run needed at most 22 GB on an RTX 4090, and three train at once.
+# the memory is that share; a run needed at most 22 GB on an RTX 4090, and four train at once.
 python - <<'EOF'
 import os
 import shutil
@@ -285,8 +278,7 @@ if [ ! -e "$estimate" ] || { [ -n "$choose_budget" ] && [ ! -e "$estimates_json"
         budgets=$(printf '%s\n' "$steps" 100000 200000 300000 400000 | sort -n -u)
     fi
     # shellcheck disable=SC2086  # $budgets is a list of numbers
-    if scene-recon estimate-time --config "$comparison" --steps $budgets --first-scenes "$first_scenes" \
-            --first-target-views "$first_views" --json "$estimates_json.partial" \
+    if scene-recon estimate-time --config "$comparison" --steps $budgets --json "$estimates_json.partial" \
             --set "${settings[@]}" "${budget[@]}" > "$estimate.partial"; then
         mv "$estimates_json.partial" "$estimates_json"
         mv "$estimate.partial" "$estimate"
@@ -319,7 +311,7 @@ if steps is None:
     steps = smallest.steps
     print(
         f"WARNING: even {steps:,} steps per run are estimated to take {smallest.first_scores:.1f} hours until the "
-        f"first report, more than the {left:.1f} hours left. Training {steps:,} steps per run all the same.",
+        f"report, more than the {left:.1f} hours left. Training {steps:,} steps per run all the same.",
         file=sys.stderr,
     )
 print(steps)
@@ -327,7 +319,7 @@ EOF
 )
     follow_budget
     record_budget
-    echo "Chosen for $asked: $steps steps per run, the most whose first report is estimated to be ready in time."
+    echo "Chosen for $asked: $steps steps per run, the most whose report is estimated to be ready in time."
 fi
 echo "This folder trains $steps steps per run."
 if [ -z "$checkpoint" ]; then
@@ -339,19 +331,7 @@ fi
 # The comparison's settings, from here on.
 comparison_settings=("${settings[@]}" "${budget[@]}")
 
-first_report="$output/proposal_comparison_first_${first_scenes}_test_scenes"
-if [ ! -e "$first_report" ]; then
-    log "Step 2: training the comparison, scoring it on $first_views views of each of the first $first_scenes test scenes"
-    scene-recon run-suite --config "$comparison" --set "${comparison_settings[@]}" \
-        evaluation.num_scenes="$first_scenes" evaluation.num_target_views="$first_views"
-    # Copied beside its final place, which appears only once the copy is complete.
-    rm -rf "$first_report.partial"
-    mkdir "$first_report.partial"
-    cp -r "$output/proposal_comparison/"{summary.md,summary.csv,paired_comparison.csv,plots} "$first_report.partial/"
-    mv "$first_report.partial" "$first_report"
-fi
-
-log "Step 3: scoring the comparison on every view of every test scene (pixelNeRF's benchmark)"
+log "Step 2: training the comparison, scoring it on every view of the first 50 test scenes, measuring speed"
 scene-recon run-suite --config "$comparison" --set "${comparison_settings[@]}"
 
 log "Finished. Report: $output/proposal_comparison/summary.md"

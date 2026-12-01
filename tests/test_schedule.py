@@ -50,6 +50,14 @@ class TestSchedule:
         # Without a first phase, every step is like the later ones.
         assert not _schedule().rays_in_object_box(0)
 
+    def test_the_first_phase_ends_exactly_at_first_phase_steps(self):
+        """pixelNeRF's recipe: steps 0 to 299,999 in the first phase, step 300,000 (counted from 0) the first after it."""
+        schedule = _schedule(first_phase_steps=300_000)
+
+        assert schedule.in_first_phase(299_999) and schedule.rays_in_object_box(299_999)
+        assert not schedule.in_first_phase(300_000) and not schedule.rays_in_object_box(300_000)
+        assert len(schedule.source_view_indices(299_999)) == 2
+
     def test_same_seed_and_step_give_the_same_data(self):
         first, second = _schedule(seed=7), _schedule(seed=7)
 
@@ -229,6 +237,29 @@ def test_different_models_are_trained_on_identical_data(smoke_config: Config, mo
 def _with_dropout(config: Config) -> Config:
     model = {**config.raw["model"], "decoder": {**config.raw["model"]["decoder"], "dropout": 0.3}}
     return parse_config({**config.raw, "model": model})
+
+
+def test_training_switches_phase_at_its_own_step_count_also_after_a_resume(smoke_config: Config, monkeypatch):
+    """The trainer asks the schedule about the step it is training, so the first phase ends at first_phase_steps."""
+    asked = []
+    real_rays_in_object_box = TrainingSchedule.rays_in_object_box
+
+    def recording_rays_in_object_box(self, step: int) -> bool:
+        in_box = real_rays_in_object_box(self, step)
+        asked.append((step, in_box))
+        return in_box
+
+    monkeypatch.setattr(TrainingSchedule, "rays_in_object_box", recording_rays_in_object_box)
+
+    def config(num_steps: int) -> Config:
+        return _config(
+            smoke_config, "phases", num_steps=num_steps, first_phase_steps=3, first_phase_rays_in_object_box=True
+        )
+
+    Trainer(config(4)).train()
+    Trainer(config(6), resume=True).train()  # carries on from the checkpoint of step 4
+
+    assert asked == [(0, True), (1, True), (2, True), (3, False), (4, False), (5, False)]
 
 
 @pytest.mark.parametrize("num_workers", [0, 2])

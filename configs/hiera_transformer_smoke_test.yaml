@@ -1,27 +1,29 @@
-# Hiera-T + HieraNeRF on the procedural spheres, small enough for a CPU.
-# Random encoder weights: this checks that the model trains, not how well.
+# Hiera-T with the Hiera transformer decoder on the procedural spheres, small
+# enough for a CPU. Random encoder weights: this checks that the model trains,
+# not how well.
 #
-#   scene-recon check-model --config configs/hiera_nerf_smoke_test.yaml
-#   scene-recon train --config configs/hiera_nerf_smoke_test.yaml
+#   scene-recon check-model --config configs/hiera_transformer_smoke_test.yaml
+#   scene-recon train --config configs/hiera_transformer_smoke_test.yaml
 base:
   - base.yaml
   - data/synthetic_spheres.yaml
-  - models/hiera_nerf.yaml
+  - models/hiera_transformer.yaml
 
 experiment:
-  run_name: hiera_nerf_smoke_test
+  run_name: hiera_transformer_smoke_test
 
-# Smaller and faster for a laptop test (these override models/hiera_nerf.yaml).
+# Smaller and faster for a laptop test (these override models/hiera_transformer.yaml).
 # The encoder keeps the Hiera-T shape but starts from random weights
 # (weights: null), so this checks that the model trains, not how well.
 model:
-  width: 32
   encoder:
     weights: null
     num_features: 32
   decoder:
+    width: 32
     num_heads: 2
-    view_depth: 1
+    local_depth: 1
+    global_depth: 1
 
 renderer:
   num_coarse_samples: 24

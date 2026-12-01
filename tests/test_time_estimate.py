@@ -220,8 +220,10 @@ def test_the_estimates_are_written_as_a_table():
     assert "steps per run | trained, scored on 100 test scenes | final report" in text
     row = next(line for line in text.splitlines() if line.strip().startswith("200,000"))
     assert [cell.strip() for cell in row.split("|")] == ["200,000", "35.0", "45.0"]
-    # Scored on every scene at once: no final column.
-    assert "final report" not in format_estimates(speeds, NO_SAVING, estimates, None, None, "Test GPU", 1)
+    # Scored once, as the evaluation settings say (as scripts/run_comparison.sh does): no final column.
+    scored_once = format_estimates(speeds, NO_SAVING, estimates, None, None, "Test GPU", 1)
+    assert "steps per run | trained, scored and profiled: the report" in scored_once
+    assert "final report" not in scored_once
 
     text = format_estimates(speeds, NO_SAVING, estimates, 100, 10, "Test GPU", 3)
     assert "Measured on this machine (Test GPU), 3 runs at the same time, as they will train:" in text

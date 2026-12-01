@@ -1,4 +1,4 @@
-"""Tests of the Hiera-T encoder and the HieraNeRF model."""
+"""Tests of the Hiera-T encoder and the Hiera transformer decoder."""
 
 import enum
 from pathlib import Path
@@ -9,12 +9,12 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 
 from scene_recon.build import build_model
-from scene_recon.config import Config, load_config
+from scene_recon.config import Config, load_config, load_yaml_with_bases
 from scene_recon.geometry import sample_features_at_pixels
 from scene_recon.models.base import pretrained_weights_of, weights_sha256
 from scene_recon.models.contract import check_model_contract
-from scene_recon.models.hiera.attention import HieraRayTransformer
-from scene_recon.models.hiera.bridge import HieraSceneEncoding
+from scene_recon.models.hiera.attention import LocalRayAttention, PooledRayAttention
+from scene_recon.models.hiera.decoder import HieraTransformerDecoder
 from scene_recon.models.hiera.encoder import (
     DropPath,
     HieraBackbone,
@@ -24,6 +24,7 @@ from scene_recon.models.hiera.encoder import (
     token_order,
     unroll,
 )
+from scene_recon.models.pixelnerf.decoders import PixelNeRFDecoder
 from scene_recon.models.pixelnerf.encoders import ConvNeXtV2Encoder
 from scene_recon.models.pixelnerf.model import PixelAlignedNeRF, _SceneEncoding
 from scene_recon.models.testing.tiny_encoder import TinyConvEncoder
@@ -34,14 +35,14 @@ from scene_recon.training import Trainer
 CONFIG_DIR = Path(__file__).parent.parent / "configs"
 
 THREE_STAGES = (1, 2, 7)
-"""Hiera-T without its fourth stage: the encoder of the first HieraNeRF version."""
+"""Hiera-T without its fourth stage: the encoder of the first Hiera runs."""
 
 
 @pytest.fixture
 def hiera_config(tmp_path: Path) -> Config:
-    """The HieraNeRF smoke test, shrunk to a few steps."""
+    """The Hiera transformer smoke test, shrunk to a few steps."""
     return load_config(
-        CONFIG_DIR / "hiera_nerf_smoke_test.yaml",
+        CONFIG_DIR / "hiera_transformer_smoke_test.yaml",
         overrides=[
             f"experiment.output_dir={tmp_path}",
             "experiment.device=cpu",
@@ -414,44 +415,13 @@ def test_feature_offset_lines_hiera_tokens_up_with_the_pixels_they_were_computed
     assert torch.allclose(sampled[0, 0], _PIXELS, atol=1e-4)
 
 
-def test_hiera_nerf_bridge_reads_features_aligned_and_colours_at_the_pixel_itself(hiera_config: Config):
-    # The bridge of the real model, so the test also covers the model handing it the encoder's offset.
-    model = build_model(hiera_config)
-    with torch.no_grad():
-        model.bridge.feature_projection.weight.zero_()
-        model.bridge.feature_projection.weight[:2, :2] = torch.eye(2)  # pass the x and y channels through
-        model.bridge.feature_projection.bias.zero_()
-    tokens = _token_centres(model.encoder, 128)  # (1, 2, 32, 32)
-    unused_channels = tokens.new_zeros(1, model.encoder.num_features - 2, 32, 32)
-    # The last point is just inside the right edge: the photo sees it, though shifted
-    # by the feature offset it would lie outside.
-    pixels = torch.cat([_PIXELS, torch.tensor([[127.8, 64.5]])])
-    cameras, points = _camera_seeing(pixels, 128)
-    scene = HieraSceneEncoding(
-        feature_maps=torch.cat([tokens, unused_channels], dim=1)[:, None],
-        images=_coordinate_ramp(128)[None, None],
-        cameras=cameras,
-        image_size=(128, 128),
-        near=torch.tensor([0.5]),
-        far=torch.tensor([1.5]),
-    )
-
-    with torch.no_grad():
-        output = model.bridge(scene, points[None, :, None], torch.tensor([[[0.0, 0.0, 1.0]]]).expand(1, len(pixels), 3))
-
-    interior = len(_PIXELS)
-    assert torch.allclose(output.view_features[0, :interior, 0, :2], _PIXELS, atol=1e-4)  # features: shifted onto the tokens
-    assert torch.allclose(output.view_colors[0, :interior, 0, :2], _PIXELS, atol=1e-4)  # colours: the photo's own pixels
-    assert output.visible.all()  # visibility: the photo's own pixels too
-
-
 class _RecordFeatures(nn.Module):
     """Stands in for a decoder and keeps the features it is given."""
 
     def forward(self, features: Tensor, points_camera: Tensor, directions_camera: Tensor):
-        self.features = features
-        batch_size, _, num_points, _ = features.shape
-        return features.new_zeros(batch_size, num_points, 3), features.new_zeros(batch_size, num_points)
+        self.features = features  # (B, V, R, S, C)
+        batch_size, _, num_rays, num_samples, _ = features.shape
+        return features.new_zeros(batch_size, num_rays, num_samples, 3), features.new_zeros(batch_size, num_rays, num_samples)
 
 
 def test_pixel_aligned_nerf_reads_hiera_features_aligned():
@@ -466,7 +436,7 @@ def test_pixel_aligned_nerf_reads_hiera_features_aligned():
     with torch.no_grad():
         model.query_field(scene, points[None, :, None], torch.tensor([[[0.0, 0.0, 1.0]]]).expand(1, len(_PIXELS), 3), "coarse")
 
-    assert torch.allclose(model.decoder.features[0, 0], _PIXELS, atol=1e-4)
+    assert torch.allclose(model.decoder.features[0, 0, :, 0], _PIXELS, atol=1e-4)  # scene 0, view 0, every ray's sample
 
 
 # A constant feature_offset holds only when every stride divides the image evenly.
@@ -489,7 +459,6 @@ def test_encoders_reject_image_sides_their_strides_do_not_divide(build_encoder, 
 _MODELS_WITH_AN_ENCODER = [
     {"name": "pixel_aligned_nerf", "decoder": {"name": "pixelnerf_mlp", "hidden_width": 8}},
     {"name": "tiny_pixel_aligned_nerf", "decoder": {"name": "tiny_pooled_mlp", "hidden_width": 8}},
-    {"name": "hiera_nerf", "width": 8, "decoder": {"name": "hiera_ray_attention", "num_heads": 2}},
 ]
 
 
@@ -609,56 +578,121 @@ def test_the_hiera_encoder_records_the_weights_it_loaded(tmp_path: Path):
     assert ConvNeXtV2Encoder(model_name="convnextv2_atto", pretrained=False, num_features=8).pretrained_weights is None
 
 
-def test_the_depth_feature_measures_distance_along_the_ray_like_near_and_far():
-    """Review F4 and F51: on a slanted ray, the points at the near and far bounds get exactly 0 and 1."""
-    from scene_recon.models.hiera.bridge import HieraNeRFBridge
-
-    bridge = HieraNeRFBridge(num_features=4, width=8, position_frequencies=2, feature_offset=1.5)
-    cameras, _ = _camera_seeing(torch.zeros(0, 2), 32)  # the photo's camera sits at the origin
-    scene = HieraSceneEncoding(
-        feature_maps=torch.zeros(1, 1, 4, 8, 8),
-        images=torch.zeros(1, 1, 3, 32, 32),
-        cameras=cameras,
-        image_size=(32, 32),
-        near=torch.tensor([1.0]),
-        far=torch.tensor([2.0]),
-    )
-    direction = torch.tensor([0.6, 0.0, 0.8])  # a unit-length ray from that camera, away from the image centre
-    points = torch.stack([1.0 * direction, 1.5 * direction, 2.0 * direction])
-
-    with torch.no_grad():
-        output = bridge(scene, points[None, None], direction.expand(1, 1, 3))
-
-    depth = output.view_geometry[0, :, 0, -1]  # the last geometry entry, for the one photo
-    assert torch.allclose(depth, torch.tensor([0.0, 0.5, 1.0]))
-
-
 # ------------------------------------------------------------------ decoder
 
 
-@pytest.mark.parametrize("num_samples", [1, 7, 8, 13, 64])
-def test_ray_transformer_gives_one_finite_output_per_sample(num_samples: int):
-    transformer = HieraRayTransformer(width=16, num_heads=2, window_size=8)
-    output = transformer(torch.randn(3, num_samples, 16))
+@pytest.mark.parametrize("num_samples", [1, 7, 8, 13, 64, 96])
+@pytest.mark.parametrize("attention", ["local", "pooled"])
+def test_ray_attention_gives_one_finite_output_per_sample(attention: str, num_samples: int):
+    if attention == "local":
+        block = LocalRayAttention(width=16, num_heads=2, window_size=8, depth=1, mlp_ratio=2.0)
+    else:
+        block = PooledRayAttention(width=16, num_heads=2, depth=1, mlp_ratio=2.0)
+    output = block(torch.randn(3, num_samples, 16))
     assert output.shape == (3, num_samples, 16)
     assert torch.isfinite(output).all()
 
 
-def test_ray_transformer_mixes_information_along_the_ray():
-    transformer = HieraRayTransformer(width=16, num_heads=2, window_size=4).eval()
-    tokens = torch.randn(1, 12, 16)
+def test_local_attention_stays_within_its_group_of_samples():
+    local = LocalRayAttention(width=16, num_heads=2, window_size=4, depth=2, mlp_ratio=2.0).eval()
+    tokens = torch.randn(2, 10, 16)  # groups: samples 0-3, 4-7 and 8-9 (padded)
     changed = tokens.clone()
-    changed[0, -1] += 1.0  # the last sample, in another local group than the first
+    changed[0, 9] += 1.0
 
     with torch.no_grad():
-        difference = transformer(changed)[0, 0] - transformer(tokens)[0, 0]
-    assert difference.abs().max() > 0  # reached through the global step
+        difference = (local(changed) - local(tokens)).abs().amax(dim=-1)
+    assert difference[0, :8].max() == 0  # other groups: unchanged
+    assert difference[0, 8] > 0  # its own group, padding left out
+    assert difference[1].max() == 0  # other rays: unchanged
+
+
+def test_pooled_attention_mixes_information_along_the_whole_ray():
+    pooled = PooledRayAttention(width=16, num_heads=2, depth=1, mlp_ratio=2.0).eval()
+    tokens = torch.randn(2, 13, 16)
+    changed = tokens.clone()
+    changed[0, -1] += 1.0  # the last sample, merged with padding
+
+    with torch.no_grad():
+        difference = (pooled(changed) - pooled(tokens)).abs().amax(dim=-1)
+    assert difference[0, 0] > 0  # reaches the first sample
+    assert difference[1].max() == 0  # other rays: unchanged
+
+
+def test_ray_attention_depths_must_be_whole_numbers_of_blocks():
+    with pytest.raises(ValueError, match="local_depth"):
+        LocalRayAttention(width=16, num_heads=2, window_size=8, depth=-1, mlp_ratio=2.0)
+    with pytest.raises(ValueError, match="window_size"):
+        LocalRayAttention(width=16, num_heads=2, window_size=0, depth=1, mlp_ratio=2.0)
+    with pytest.raises(ValueError, match="global_depth"):
+        PooledRayAttention(width=16, num_heads=2, depth=1.5, mlp_ratio=2.0)
+
+
+def _small_decoder() -> HieraTransformerDecoder:
+    torch.manual_seed(0)
+    return HieraTransformerDecoder(
+        num_features=8, width=16, num_heads=2, num_frequencies=2, window_size=4, local_depth=1, global_depth=1, mlp_ratio=2.0
+    ).eval()
+
+
+def _decoder_inputs(num_views: int, num_rays: int = 3, num_samples: int = 10) -> tuple[Tensor, Tensor, Tensor]:
+    torch.manual_seed(1)
+    shape = (2, num_views, num_rays, num_samples)
+    return torch.randn(*shape, 8), torch.randn(*shape, 3), torch.randn(*shape, 3)
+
+
+def test_the_transformer_decoder_predicts_a_colour_and_density_per_sample():
+    with torch.no_grad():
+        rgb, density = _small_decoder()(*_decoder_inputs(num_views=2))
+
+    assert rgb.shape == (2, 3, 10, 3) and density.shape == (2, 3, 10)
+    assert ((rgb >= 0) & (rgb <= 1)).all() and (density >= 0).all()
+
+
+def test_the_transformer_decoder_averages_the_views_as_pixelnerf_does():
+    decoder = _small_decoder()
+    features, points, directions = _decoder_inputs(num_views=2)
+    swapped = [values.flip(1) for values in (features, points, directions)]
+    one_view = [values[:, :1] for values in (features, points, directions)]
+    one_view_twice = [values.expand(-1, 2, -1, -1, -1) for values in one_view]
+
+    with torch.no_grad():
+        assert torch.allclose(decoder(features, points, directions)[0], decoder(*swapped)[0], atol=1e-6)  # view order
+        assert torch.allclose(decoder(*one_view)[1], decoder(*one_view_twice)[1], atol=1e-6)  # a repeated view adds nothing
+
+
+def test_the_transformer_decoder_keeps_rays_apart():
+    decoder = _small_decoder()
+    features, points, directions = _decoder_inputs(num_views=1)
+    changed = features.clone()
+    changed[:, :, 1] += 1.0  # ray 1 of every scene
+
+    with torch.no_grad():
+        before, after = decoder(features, points, directions)[1], decoder(changed, points, directions)[1]
+    assert torch.equal(before[:, [0, 2]], after[:, [0, 2]])
+    assert not torch.equal(before[:, 1], after[:, 1])
+
+
+def test_the_comparisons_transformer_decoder_is_about_as_large_as_its_mlp_decoder():
+    """Within 10%, so the two decoders are compared at about the same size."""
+
+    def decoder_section(name: str) -> dict:
+        section = dict(load_yaml_with_bases(CONFIG_DIR / "models" / f"{name}.yaml")["model"]["decoder"])
+        del section["name"]
+        return section
+
+    mlp = PixelNeRFDecoder(num_features=256, **decoder_section("convnextv2_mlp"))
+    transformer = HieraTransformerDecoder(num_features=256, **decoder_section("convnextv2_transformer"))
+
+    def count(module: nn.Module) -> int:
+        return sum(parameter.numel() for parameter in module.parameters())
+
+    assert abs(count(transformer) / count(mlp) - 1) < 0.1
 
 
 # ------------------------------------------------------------------ the model
 
 
-def test_hiera_nerf_satisfies_the_model_contract(hiera_config: Config):
+def test_hiera_transformer_satisfies_the_model_contract(hiera_config: Config):
     check_model_contract(
         build_model(hiera_config),
         image_size=32,
@@ -669,29 +703,32 @@ def test_hiera_nerf_satisfies_the_model_contract(hiera_config: Config):
     )
 
 
-def test_hiera_nerf_parameter_groups_separate_the_pretrained_encoder(hiera_config: Config):
+def test_hiera_transformer_parameter_groups_separate_the_pretrained_encoder(hiera_config: Config):
     model = build_model(hiera_config)
     groups = {group.name: group.parameters for group in model.parameter_groups()}
 
-    assert list(groups) == ["encoder", "adapter", "bridge", "decoder"]
+    assert list(groups) == ["encoder", "adapter", "decoder"]
     assert {id(p) for p in groups["encoder"]} == {id(p) for p in model.encoder.backbone.parameters()}
 
 
 _SMALL_HIERA = {"name": "hiera", "weights": None, "num_features": 8, "embed_dim": 8, "num_heads": 1}
+_MLP = {"name": "pixelnerf_mlp", "hidden_width": 8}
+_TRANSFORMER = {
+    "name": "hiera_transformer", "width": 8, "num_heads": 2, "num_frequencies": 2,
+    "window_size": 4, "local_depth": 1, "global_depth": 1, "mlp_ratio": 2.0,
+}
+_CONVNEXT = {"name": "convnextv2", "model_name": "convnextv2_atto", "pretrained": False, "num_features": 8}
 
 
 @pytest.mark.parametrize(
     "model",
     [
-        {
-            "name": "pixel_aligned_nerf",
-            "encoder": {"name": "convnextv2", "model_name": "convnextv2_atto", "pretrained": False, "num_features": 8},
-            "decoder": {"name": "pixelnerf_mlp", "hidden_width": 8},
-        },
-        {"name": "pixel_aligned_nerf", "encoder": _SMALL_HIERA, "decoder": {"name": "pixelnerf_mlp", "hidden_width": 8}},
-        {"name": "hiera_nerf", "width": 8, "encoder": _SMALL_HIERA, "decoder": {"name": "hiera_ray_attention", "num_heads": 2}},
+        {"name": "pixel_aligned_nerf", "encoder": _CONVNEXT, "decoder": _MLP},
+        {"name": "pixel_aligned_nerf", "encoder": _SMALL_HIERA, "decoder": _MLP},
+        {"name": "pixel_aligned_nerf", "encoder": _CONVNEXT, "decoder": _TRANSFORMER},
+        {"name": "pixel_aligned_nerf", "encoder": _SMALL_HIERA, "decoder": _TRANSFORMER},
     ],
-    ids=["convnextv2_mlp", "hiera_mlp", "hiera_nerf"],
+    ids=["convnextv2_mlp", "hiera_mlp", "convnextv2_transformer", "hiera_transformer"],
 )
 def test_the_new_fusion_layer_learns_at_the_base_rate_in_every_model(model: dict):
     """Review B(a): a lower rate for the pretrained encoder must not slow down its randomly started 1x1 layer."""
@@ -725,29 +762,24 @@ def _same_weights(first: nn.Module, second: nn.Module) -> bool:
     )
 
 
-_MLP = {"name": "pixelnerf_mlp", "hidden_width": 8}
-_CONVNEXT = {"name": "convnextv2", "model_name": "convnextv2_atto", "pretrained": False, "num_features": 8}
-
-
-def test_the_mlp_decoder_starts_the_same_whichever_encoder_is_built_before_it():
+@pytest.mark.parametrize("decoder", [_MLP, _TRANSFORMER], ids=["mlp", "transformer"])
+def test_a_decoder_starts_the_same_whichever_encoder_is_built_before_it(decoder: dict):
     """Review F8: in the encoder ablation the runs differ only in their encoder, also before the first step."""
-    after_convnext = _built_at_seed({"name": "pixel_aligned_nerf", "encoder": _CONVNEXT, "decoder": _MLP}, seed=0)
-    after_hiera = _built_at_seed({"name": "pixel_aligned_nerf", "encoder": _SMALL_HIERA, "decoder": _MLP}, seed=0)
-    other_seed = _built_at_seed({"name": "pixel_aligned_nerf", "encoder": _CONVNEXT, "decoder": _MLP}, seed=1)
+    after_convnext = _built_at_seed({"name": "pixel_aligned_nerf", "encoder": _CONVNEXT, "decoder": decoder}, seed=0)
+    after_hiera = _built_at_seed({"name": "pixel_aligned_nerf", "encoder": _SMALL_HIERA, "decoder": decoder}, seed=0)
+    other_seed = _built_at_seed({"name": "pixel_aligned_nerf", "encoder": _CONVNEXT, "decoder": decoder}, seed=1)
 
     assert _same_weights(after_convnext.decoder, after_hiera.decoder)
     assert not _same_weights(after_convnext.decoder, other_seed.decoder)  # it still follows the seed
 
 
-def test_a_shared_hiera_encoder_starts_the_same_in_both_hiera_models():
-    """Review F43: hiera_mlp and hiera_nerf differ in what follows the encoder, not in the encoder's start."""
-    hiera_mlp = _built_at_seed({"name": "pixel_aligned_nerf", "encoder": _SMALL_HIERA, "decoder": _MLP}, seed=0)
-    hiera_nerf = _built_at_seed(
-        {"name": "hiera_nerf", "width": 8, "encoder": _SMALL_HIERA, "decoder": {"name": "hiera_ray_attention", "num_heads": 2}},
-        seed=0,
-    )
+@pytest.mark.parametrize("encoder", [_CONVNEXT, _SMALL_HIERA], ids=["convnextv2", "hiera"])
+def test_an_encoder_starts_the_same_whichever_decoder_follows_it(encoder: dict):
+    """Review F43: the MLP and transformer models of one encoder differ in the decoder, not in the encoder's start."""
+    with_mlp = _built_at_seed({"name": "pixel_aligned_nerf", "encoder": encoder, "decoder": _MLP}, seed=0)
+    with_transformer = _built_at_seed({"name": "pixel_aligned_nerf", "encoder": encoder, "decoder": _TRANSFORMER}, seed=0)
 
-    assert _same_weights(hiera_mlp.encoder, hiera_nerf.encoder)  # backbone and adapter
+    assert _same_weights(with_mlp.encoder, with_transformer.encoder)  # backbone and adapter
 
 
 def test_a_part_with_its_own_random_numbers_leaves_the_global_generator_alone():
@@ -781,6 +813,6 @@ def test_points_no_photo_sees_still_get_a_finite_prediction(hiera_config: Config
     assert torch.isfinite(field.rgb).all() and torch.isfinite(field.density).all()
 
 
-def test_hiera_nerf_trains(hiera_config: Config):
+def test_hiera_transformer_trains(hiera_config: Config):
     Trainer(hiera_config).train()
     assert (hiera_config.run_dir / "checkpoints" / "last.pt").is_file()

@@ -92,8 +92,8 @@ def estimate_time(
 def largest_budget_within(estimates: Sequence[Estimate], hours: float) -> int | None:
     """The largest step budget whose first report is done within ``hours``; ``None`` if none is.
 
-    The first report: every run trained, scored first (see ``estimate_time``)
-    and profiled.
+    The first report: every run trained, scored first (see ``estimate_time``;
+    without a first scoring, as its evaluation settings say) and profiled.
     """
     return max((estimate.steps for estimate in estimates if estimate.first_scores <= hours), default=None)
 
@@ -314,10 +314,10 @@ class Estimate:
 
     steps: int
     first_scores: float
-    """Every run trained, profiled and scored on the first test scenes."""
+    """Every run trained, profiled and scored first (without a first scoring, as the evaluation settings say)."""
 
     all_scores: float
-    """Also scored on every test scene: the final report."""
+    """Also scored as the evaluation settings say: the final report."""
 
 
 class _Datasets:
@@ -466,11 +466,12 @@ def format_estimates(
         "times in each command)"
     )
     scored_twice = first_scenes is not None or first_target_views is not None
-    scenes = "all test scenes" if first_scenes is None else f"{first_scenes} test scenes"
-    first = f"scored on {scenes}" if first_target_views is None else f"scored on {first_target_views} views of {scenes}"
-    columns = ["steps per run", f"trained, {first}", "final report"]
-    if not scored_twice:
-        columns.pop()
+    if scored_twice:
+        scenes = "the evaluated test scenes" if first_scenes is None else f"{first_scenes} test scenes"
+        first = f"scored on {scenes}" if first_target_views is None else f"scored on {first_target_views} views of {scenes}"
+        columns = ["steps per run", f"trained, {first}", "final report"]
+    else:
+        columns = ["steps per run", "trained, scored and profiled: the report"]
     lines += ["", "Hours from the start of training until:", "  " + " | ".join(columns)]
     for estimate in estimates:
         values = [f"{estimate.steps:,}", f"{estimate.first_scores:.1f}"]

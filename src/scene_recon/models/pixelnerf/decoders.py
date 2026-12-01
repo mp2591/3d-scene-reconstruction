@@ -76,7 +76,9 @@ class PixelNeRFDecoder(nn.Module):
 
     def forward(self, features: Tensor, points_camera: Tensor, directions_camera: Tensor):
         """
-        All inputs: (B, V, P, ...).
+        Every point is predicted on its own, so any arrangement of the points
+        works: (B, V, P, ...) or, as ``pixel_aligned_nerf`` passes them,
+        (B, V, R, S, ...) for R rays of S samples. Written for (B, V, P) below.
 
         Args:
             features: Image features at each point, shape (B, V, P, num_features).

@@ -37,7 +37,8 @@ renderer:
   # for every run of a suite, because rendering speed depends on it. Memory
   # grows with it and with the number of source views: on an RTX 4090
   # (22.5 GB) at 128x128, 2048 rays with 3 source views needed about 5.3 GB
-  # for each of convnextv2_mlp, hiera_mlp and hiera_nerf. At 8192 rays with
+  # for each of convnextv2_mlp, hiera_mlp and the first Hiera attention
+  # decoder (not measured for the transformer decoder). At 8192 rays with
   # 2 views PyTorch reserved the whole GPU, the driver moved memory to main
   # memory and the frame rate fell by 60%; 16384 ran out of memory. Frame
   # rates between 1024 and 4096 differed by less than 4%.
@@ -109,10 +110,18 @@ validation:
 # Full protocol on the test split (`scene-recon evaluate`). One pass is run per
 # entry of source_view_sets. [64] and [64, 104] are the 1- and 2-view inputs of
 # the pixelNeRF benchmark; add a 3-view entry once its views are decided.
+#
+# pixelNeRF's benchmark scores every view that is not a source view of all
+# 704 test cars (251 views each). To save time, the comparison scores the
+# first 50 test cars (in the sorted order of their folder names) with every
+# one of their views: 250 with 1 source view, 249 with 2, about 12,500 views
+# per model and number of source views. The paired comparison (each model
+# minus the reference, car by car) is over these 50 cars, so its confidence
+# intervals are about 3.7 times as wide as over all 704.
 evaluation:
   source_view_sets: [[64], [64, 104]]
   metrics: [psnr, ssim, lpips]
-  num_scenes: null          # null = every test scene.
+  num_scenes: 50            # the first 50 test scenes; null = every test scene.
   num_target_views: null    # null = every view that is not a source view.
   save_images: false        # Save every rendered view under <run_dir>/renders/ (large on the full test set).
   num_preview_scenes: 4     # Scenes whose first rendered view is always saved, for side-by-side comparisons.

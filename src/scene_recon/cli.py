@@ -138,12 +138,12 @@ def _build_parser() -> argparse.ArgumentParser:
     estimate.add_argument(
         "--first-scenes",
         type=int,
-        help="Test scenes the suite is scored on first, before all of them (as scripts/run_comparison.sh does).",
+        help="Test scenes the suite is scored on first, before it is scored as its evaluation settings say.",
     )
     estimate.add_argument(
         "--first-target-views",
         type=int,
-        help="Views per test scene the suite is scored on first, before all of them (as scripts/run_comparison.sh does).",
+        help="Views per test scene the suite is scored on first, before it is scored as its evaluation settings say.",
     )
     estimate.add_argument(
         "--json",

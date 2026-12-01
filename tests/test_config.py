@@ -93,12 +93,21 @@ def test_model_files_write_out_every_setting_of_their_components(path: Path):
     )
 
 
-def test_both_hiera_models_use_the_same_encoder_settings():
-    """hiera_mlp and hiera_nerf are compared as one encoder with two different decoders."""
-    hiera_mlp = load_yaml_with_bases(CONFIG_DIR / "models" / "hiera_mlp.yaml")["model"]["encoder"]
-    hiera_nerf = load_yaml_with_bases(CONFIG_DIR / "models" / "hiera_nerf.yaml")["model"]["encoder"]
-
-    assert hiera_mlp == hiera_nerf
+def test_the_four_comparison_models_are_two_encoders_times_two_decoders():
+    """Each pair of models in the grid differs in one part only: the encoder or the decoder."""
+    models = {
+        name: load_yaml_with_bases(CONFIG_DIR / "models" / f"{name}.yaml")["model"]
+        for name in ("convnextv2_mlp", "hiera_mlp", "convnextv2_transformer", "hiera_transformer")
+    }
+    for encoder in ("convnextv2", "hiera"):
+        mlp, transformer = models[f"{encoder}_mlp"], models[f"{encoder}_transformer"]
+        assert mlp["encoder"] == transformer["encoder"]
+        assert mlp["decoder"]["name"] == "pixelnerf_mlp" and transformer["decoder"]["name"] == "hiera_transformer"
+    for decoder in ("mlp", "transformer"):
+        convnext, hiera = models[f"convnextv2_{decoder}"], models[f"hiera_{decoder}"]
+        assert convnext["decoder"] == hiera["decoder"]
+        assert convnext["encoder"]["name"] == "convnextv2" and hiera["encoder"]["name"] == "hiera"
+    assert {model["name"] for model in models.values()} == {"pixel_aligned_nerf"}
 
 
 def test_the_guides_backbone_swap_example_writes_out_the_whole_encoder_section():

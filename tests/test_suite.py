@@ -2,6 +2,7 @@
 
 import csv
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -818,18 +819,20 @@ def test_a_profiling_failure_after_a_finished_evaluation_keeps_the_comparison(tm
 
 
 def test_the_proposal_comparison_loads_as_shipped():
-    """Review F1: the complete suite must load, with the baselines waiting in comments until they exist."""
+    """Review F1: the complete suite must load as shipped."""
     path = CONFIG_DIR / "suites" / "proposal_comparison.yaml"
 
     suite = load_suite(path)
 
-    assert list(suite.grouped_runs()) == ["convnextv2_mlp", "hiera_mlp", "hiera_nerf"]
-    assert suite.parallel_runs == 3  # all three train and are scored at the same time
+    runs = ["convnextv2_mlp", "hiera_mlp", "convnextv2_transformer", "hiera_transformer"]
+    assert list(suite.grouped_runs()) == runs  # convnextv2_mlp first: the reference
+    assert suite.parallel_runs == len(runs)  # all four train and are scored at the same time
     text = path.read_text(encoding="utf-8")
     seeds = yaml.safe_load(text)["seeds"]
     assert set(suite.runs) == {f"{run}/seed_{seed}" for run in suite.grouped_runs() for seed in seeds}
-    # Review F52: uncommenting transnerf_unet alone keeps convnextv2_mlp the reference.
-    assert text.index("  # pixelnerf_resnet34:") < text.index("  convnextv2_mlp:") < text.index("  # transnerf_unet:")
+    # Scored on every view of the first 50 test scenes that is not a source view.
+    for config in suite.runs.values():
+        assert (config.evaluation.num_scenes, config.evaluation.num_target_views) == (50, None)
 
 
 def test_every_comparison_run_trains_with_the_same_untuned_recipe():
@@ -851,3 +854,21 @@ def test_every_comparison_run_trains_with_the_same_untuned_recipe():
         assert all(each == settings[0] for each in settings), "the comparison runs differ in more than the model"
     # No part of any model learns at a rate of its own.
     assert all(config.optimization.group_overrides == {} for config in comparison.runs.values())
+    # pixelNeRF's two phases: the first 300,000 of 400,000 steps with two source views and rays from the object.
+    for config in comparison.runs.values():
+        assert (config.training.first_phase_steps, config.training.num_steps) == (300_000, 400_000)
+        assert config.optimization.decay_steps == config.training.num_steps
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize(("steps", "first_phase"), [(400_000, 300_000), (375_000, 281_250), (25_000, 18_750), (1, 1)])
+def test_the_run_script_ends_the_first_phase_after_three_quarters_of_its_budget(steps: int, first_phase: int):
+    """scripts/run_comparison.sh scales the first phase with the budget: 300,000 of pixelNeRF's 400,000."""
+    script = (CONFIG_DIR.parent / "scripts" / "run_comparison.sh").read_text(encoding="utf-8")
+    (formula,) = [line.split("#")[0].strip() for line in script.splitlines() if line.strip().startswith("first_phase=$((")]
+
+    result = subprocess.run(
+        ["bash", "-c", f"steps={steps}; {formula}; echo $first_phase"], capture_output=True, text=True, check=True
+    )
+
+    assert int(result.stdout) == first_phase
