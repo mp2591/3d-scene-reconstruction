@@ -594,6 +594,7 @@ def test_ray_attention_gives_one_finite_output_per_sample(attention: str, num_sa
 
 
 def test_local_attention_stays_within_its_group_of_samples():
+    torch.manual_seed(0)
     local = LocalRayAttention(width=16, num_heads=2, window_size=4, depth=2, mlp_ratio=2.0).eval()
     tokens = torch.randn(2, 10, 16)  # groups: samples 0-3, 4-7 and 8-9 (padded)
     changed = tokens.clone()
@@ -620,6 +621,7 @@ def test_local_attention_never_attends_to_the_padding_of_a_short_last_group():
 
 
 def test_pooled_attention_mixes_information_along_the_whole_ray():
+    torch.manual_seed(0)
     pooled = PooledRayAttention(width=16, num_heads=2, depth=1, mlp_ratio=2.0).eval()
     tokens = torch.randn(2, 13, 16)
     changed = tokens.clone()

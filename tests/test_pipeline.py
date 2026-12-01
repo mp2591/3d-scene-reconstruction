@@ -362,6 +362,15 @@ def test_every_stage_computes_float32_products_at_the_configured_precision(
     assert requested == [precision] * 3
 
 
+def test_the_metric_batch_size_is_not_part_of_what_an_evaluation_was_made_with(smoke_config: Config):
+    """It changes no score, so lowering it to fit in memory keeps the evaluations already made."""
+    smaller = _with_overrides(smoke_config, "evaluation", metric_batch_size=1)
+    fewer_scenes = _with_overrides(smoke_config, "evaluation", num_scenes=1)
+
+    assert evaluation_settings(smaller) == evaluation_settings(smoke_config)
+    assert evaluation_settings(fewer_scenes) != evaluation_settings(smoke_config)
+
+
 def test_the_float32_matmul_precision_is_part_of_what_a_result_was_measured_with(smoke_config: Config):
     other = _with_precision(smoke_config, "highest")
 

@@ -73,11 +73,12 @@ safety=0.9         # share of the hours that the estimate may fill when the budg
 settings=(experiment.output_dir="$output" experiment.device=cuda)
 
 # A few steps of every run, with every stage. Half of the steps in the first
-# phase (two source views, rays from the object), half after it. Every view of
-# one test scene is scored, as the real scoring does for each scene, so that a
-# lack of GPU memory while scoring shows up in the trial too.
+# phase (two source views, rays from the object), half after it. 50 views of
+# one test scene are scored, a whole batch of the metrics as configs/base.yaml
+# has it (evaluation.metric_batch_size), so that a lack of GPU memory while
+# scoring shows up in the trial too.
 trial=(training.num_steps=50 training.first_phase_steps=25 training.validate_every=50
-       training.checkpoint_every=50 evaluation.num_scenes=1)
+       training.checkpoint_every=50 evaluation.num_scenes=1 evaluation.num_target_views=50)
 
 mkdir -p "$output"
 # One launch per output folder at a time: two would train the same runs into the same files.
