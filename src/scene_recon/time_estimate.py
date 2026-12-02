@@ -109,8 +109,10 @@ def load_estimates(path: Path) -> list[Estimate]:
     """The estimates that ``save_estimates`` wrote.
 
     Raises:
-        ValueError: If the file does not hold such estimates: each a whole
-            number of steps above 0 and two finite hours of 0 or more.
+        ValueError: If an estimate's values cannot be used: each must have a
+            whole number of steps above 0 and two finite hours of 0 or more.
+            A file that is not such a list at all raises other errors
+            (``OSError``, ``json.JSONDecodeError``, ``TypeError``).
     """
     estimates = [Estimate(**estimate) for estimate in json.loads(path.read_text(encoding="utf-8"))]
     for estimate in estimates:

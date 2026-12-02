@@ -167,7 +167,7 @@ def test_estimates_are_saved_and_read_back(tmp_path: Path):
     ],
 )
 def test_an_unusable_estimate_is_refused(tmp_path: Path, entry: dict):
-    """scripts/run_comparison.sh makes the estimate again when it cannot read it."""
+    """An estimate with values that cannot be used is refused when it is read, not when a budget is chosen."""
     path = tmp_path / "estimates.json"
     path.write_text(json.dumps([entry]), encoding="utf-8")
 
