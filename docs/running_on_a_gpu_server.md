@@ -199,19 +199,15 @@ Training then shows it: `runs/proposal_comparison/suite.log` logs every
 together), something else is using the GPU and the estimate will not hold.
 
 If the container has no `tmux`, start the comparison in the background
-instead; its output is in `runs/run_comparison.log`:
-
-```bash
-nohup bash scripts/run_comparison.sh runs > /dev/null 2>&1 &
-```
-
-Ctrl-c in `tail -f runs/run_comparison.log` stops only `tail`, not the
-comparison. To stop it (for example to choose another step budget), run
-`pkill -f run_comparison.sh; pkill -f scene-recon`, and start again once
-`pgrep -f scene-recon` prints nothing. The script refuses to start while
-another launch, or a training process it started, still uses the folder.
+instead (see "2. Start the comparison", also for how to stop it).
 
 ## 1. Prepare the machine (about 20 minutes)
+
+On a machine that already has the repository, for example from an earlier
+comparison, get the latest code as in [`START_TRAINING.md`](../START_TRAINING.md),
+"1. Get the code": it sets the repository to GitHub's `main` exactly, keeps
+any edits made on the machine in a patch file, and runs `setup_linux.sh`
+again. On a new machine:
 
 ```bash
 git clone https://github.com/mp2591/3d-scene-reconstruction.git
@@ -301,8 +297,14 @@ test cars, stays as the YAML files say. The short trial of step 1 has its own su
 
 ## 2. Start the comparison
 
+`runs` is the output folder, and it must not exist yet: the script refuses
+a folder where an older comparison trained. If it exists, choose another
+name. Check also that nothing of an earlier comparison still runs
+(`pgrep -af scene-recon` prints nothing, `nvidia-smi` shows no other
+process on the GPU).
+
 Start it inside `tmux`, so that it keeps running when the SSH connection
-drops (without `tmux`, see "On a Run:ai cluster" above):
+drops:
 
 ```bash
 tmux new -s comparison
@@ -310,10 +312,25 @@ bash scripts/run_comparison.sh runs
 ```
 
 Leave tmux with `Ctrl-b` then `d`; come back with `tmux attach -t comparison`.
+If the container has no `tmux`, start it in the background instead:
+
+```bash
+nohup bash scripts/run_comparison.sh runs > /dev/null 2>&1 &
+```
+
 Everything the script prints is also written to `runs/run_comparison.log`.
 It first checks that PyTorch can use the GPU, and tells every run to use it,
 so no run can fall back to the processor unnoticed. After the trial, it
-prints how long the rest will take (see "The step budget").
+prints how long the rest will take (see "The step budget"). When it is
+done, it stops, and near the end of the log is the line "Finished. Report:
+runs/proposal_comparison/summary.md".
+
+**To stop it** (for example to choose another step budget): `Ctrl-c` in
+tmux. Started with nohup, run `pkill -f run_comparison.sh; pkill -f
+scene-recon` (`Ctrl-c` in `tail -f runs/run_comparison.log` stops only
+`tail`). Start again once `pgrep -f scene-recon` prints nothing: the script
+refuses to start while another launch, or a training process it started,
+still uses the folder.
 
 ## Watching it
 
@@ -357,19 +374,33 @@ rsync -a --exclude checkpoints <user>@<server>:3d-scene-reconstruction/runs/ gpu
   change that. Ask for more time on the machine. A run whose evaluation
   finished keeps it; a run stopped while scoring scores its 50 cars again
   from the first.
-- **Out of GPU memory while scoring.** Run step 2 again by hand with
-  `--set evaluation.metric_batch_size=10` (views each metric scores at
-  once; the scores change by rounding only). Training is kept.
+- **Running step 2 by hand.** Some of the fixes below run step 2 without
+  `run_comparison.sh`. From the repository folder, with the same output
+  folder, and only while the script is not running:
+
+  ```bash
+  source .venv/bin/activate
+  export OMP_NUM_THREADS=4 HF_HOME="${HF_HOME:-$PWD/weights/huggingface}" TORCH_HOME="${TORCH_HOME:-$PWD/weights/torch}"   # as run_comparison.sh does
+  scene-recon run-suite --config configs/suites/proposal_comparison.yaml --set experiment.output_dir=runs experiment.device=cuda
+  ```
+
+  If `runs/steps_per_run` holds another number than 400000, add
+  `training.num_steps=N optimization.decay_steps=N` to `--set`, with N that
+  number. Finished work is kept, as with the script.
+- **Out of GPU memory while scoring.** Run step 2 by hand (above), with
+  `evaluation.metric_batch_size=10` added to `--set` (views each metric
+  scores at once; the scores change by rounding only). Training is kept.
+  Keep running it by hand with the same `--set` until it finishes: the
+  script would score with 50 views at once again.
 - **Time to spare at the end.** The step budget is best chosen at the
   start (see "The step budget"). After step 2, more training steps
-  can still be asked for: run step 2 again by hand with
-  `--set optimization.decay_steps=<budget> training.num_steps=<more steps>`,
-  where `<budget>` is the number in `runs/steps_per_run`. Every run
-  continues; the learning rate keeps falling past
-  `optimization.decay_steps`. Keep running step 2 by hand with the
-  same `--set` from then on.
-- **Running the steps by hand.** The commands are at the top of
-  `configs/suites/proposal_comparison.yaml`.
+  can still be asked for: run step 2 by hand (above) with
+  `optimization.decay_steps=<budget> training.num_steps=<more steps>` in
+  `--set`, where `<budget>` is the number in `runs/steps_per_run`. Every
+  run continues; the learning rate keeps falling past
+  `optimization.decay_steps`. Keep running step 2 by hand with the same
+  `--set` from then on: the script refuses runs trained past the folder's
+  budget.
 - **A folder trained with the old recipe.** Runs trained before the recipe
   changed (for example 100,000 steps with 1,024 rays per step) cannot be
   continued with it: training refuses, as the settings differ. Start in a

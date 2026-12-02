@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prepares a Linux machine with an NVIDIA GPU (written for a GH200) to run
-# the comparison. Run it from anywhere, once, after cloning the repository:
+# the comparison. Run it from anywhere, after cloning the repository and
+# again after each update of the code (START_TRAINING.md, "1. Get the code"):
 #
 #   bash scripts/setup_linux.sh
 #
@@ -175,4 +176,4 @@ log "Running the tests (a few minutes)"
 python -m pytest -q
 
 log "Ready. Start the comparison inside tmux with: bash scripts/run_comparison.sh runs"
-log "(see docs/running_on_a_gpu_server.md)"
+log "in an output folder that does not exist yet: if runs exists, use another name (see START_TRAINING.md)"

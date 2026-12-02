@@ -34,17 +34,21 @@
 # CONTINUATION_SETTINGS in src/scene_recon/provenance.py, for example the
 # seed, the training data and batch settings, the loss, the optimiser, every
 # learning rate and its schedule, the renderer's sample counts and the model.
-# Changing one means training the run again under a new name. Free to change
-# later in the YAML files: training.num_steps, evaluation, validation and
-# profiling. --set may change only the free_settings below.
+# Changing one means training the run again under a new name. A trained run
+# would still accept other values for training.num_steps, evaluation,
+# validation and profiling, but this comparison is these files as they are:
+# edit nothing here on the training machine. --set may change only the
+# free_settings below.
 #
-# By hand, each command on one line:
+# By hand, each command on one line (with the environment that
+# scripts/run_comparison.sh sets up; docs/running_on_a_gpu_server.md,
+# "Running step 2 by hand"):
 #
-#   scene-recon run-suite --config configs/suites/proposal_comparison.yaml --set experiment.output_dir=runs
+#   scene-recon run-suite --config configs/suites/proposal_comparison.yaml --set experiment.output_dir=runs experiment.device=cuda
 #
 # A quick try of the four runs, in a folder that can be deleted afterwards:
 #
-#   scene-recon run-suite --config configs/suites/proposal_comparison_trial.yaml --set experiment.output_dir=runs/trial
+#   scene-recon run-suite --config configs/suites/proposal_comparison_trial.yaml --set experiment.output_dir=runs/trial experiment.device=cuda
 
 suite_name: proposal_comparison
 stages: [train, evaluate, profile]
