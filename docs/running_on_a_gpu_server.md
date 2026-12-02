@@ -22,7 +22,7 @@ flowchart LR
 | Step | What it does | On an RTX 4090 |
 |---|---|---|
 | 0 | Checks that PyTorch can use the GPU; prints what the machine gives the runs | seconds |
-| 1 | A 50-step trial of every run with every stage, under `runs/trial`, so that a problem with the machine shows up early; then, once, an estimate of how long the rest takes on this machine (see "The step budget") | 15 min |
+| 1 | A 50-step trial of every run with every stage (`configs/suites/proposal_comparison_trial.yaml`), under `runs/trial`: the four runs train together and each scores one whole test car, so that a problem with the machine shows up early; then, once, an estimate of how long the rest takes on this machine (see "The step budget") | 15 min, plus scoring one car per run (not measured) |
 | 2 | The comparison: training every run to the step budget, scores on every view that is not a source view of each of the first 50 test scenes, speed | see `runs/time_estimate.txt` |
 
 On an RTX 4090 in full float32 (`experiment.float32_matmul_precision=highest`),
@@ -151,10 +151,13 @@ Nothing in the configs has to change for that, but these things matter:
   needed at most 22 GB (PyTorch's peak, for the first Hiera attention
   decoder); the transformer decoder is not measured yet. A GH200 should
   need about the same, so the four runs that train at once may need up to
-  about 90 GB; the trial of step 1 trains them together and shows within
-  minutes whether they fit. With less memory, set `parallel_runs` in the
-  suite file to what fits, before the runs start training: training times
-  measured with another number of runs at once would not compare.
+  about 90 GB; the trial of step 1 trains them together, scores one whole
+  test car with each, and so shows before the long run whether they fit.
+  If they do not, the comparison needs more GPU memory: a larger share or
+  a larger GPU. Training fewer runs at once would change the comparison
+  (all four train at the same time, and their training times are compared
+  that way); if that is ever needed, do it in a suite file and an output
+  folder of its own, never in `proposal_comparison.yaml` or its folder.
   A share divides the memory, but not necessarily the computing
   time: depending on how the cluster is set up, another workload placed in
   the remaining 1% takes turns on the GPU while both compute. Training then
@@ -289,7 +292,12 @@ scene-recon run-suite --config $C --set $S   # 2. train, score the first 50 test
 
 For another step budget N (more than 300,000), add
 `training.num_steps=N optimization.decay_steps=N` to `--set`. The command
-carries on where it stopped when run again.
+carries on where it stopped when run again. `--set` cannot change the
+settings that make this pixelNeRF's comparison (`fixed_settings` in the
+suite file, for example the end of the first phase at step 300,000 and the
+50 test cars), and a budget of 300,000 steps or fewer is refused: nothing
+starts then. The short trial of step 1 has its own suite file:
+`scene-recon run-suite --config configs/suites/proposal_comparison_trial.yaml --set experiment.output_dir=runs/trial experiment.device=cuda`.
 
 ## 2. Start the comparison
 
@@ -304,7 +312,7 @@ bash scripts/run_comparison.sh runs
 Leave tmux with `Ctrl-b` then `d`; come back with `tmux attach -t comparison`.
 Everything the script prints is also written to `runs/run_comparison.log`.
 It first checks that PyTorch can use the GPU, and tells every run to use it,
-so no run can fall back to the processor unnoticed. About 15 minutes in, it
+so no run can fall back to the processor unnoticed. After the trial, it
 prints how long the rest will take (see "The step budget").
 
 ## Watching it
@@ -344,13 +352,14 @@ rsync -a --exclude checkpoints <user>@<server>:3d-scene-reconstruction/runs/ gpu
 - **The script stopped with an error.** The last lines name the problem;
   the suite logs (`runs/*/suite.log`) have the details. Fix it and run the
   same command again: finished work is kept.
-- **Not enough time left for the scoring.** Scoring settings never need
-  training again: with training finished, step 2 run by hand with fewer
-  views, for example `--set evaluation.num_target_views=25`, scores 25
-  evenly spaced views of each of the 50 test scenes instead of about 250.
+- **Not enough time left for the scoring.** The comparison scores every
+  view of the 50 test cars that is not a source view; `--set` cannot
+  change that. Ask for more time on the machine. Scoring carries on where
+  it stopped: each run scores car after car, and a finished evaluation is
+  kept.
 - **Out of GPU memory while scoring.** Run step 2 again by hand with
   `--set evaluation.metric_batch_size=10` (views each metric scores at
-  once; it changes no score). Training is kept.
+  once; the scores change by rounding only). Training is kept.
 - **Time to spare at the end.** The step budget is best chosen at the
   start (see "The step budget"). After step 2, more training steps
   can still be asked for: run step 2 again by hand with

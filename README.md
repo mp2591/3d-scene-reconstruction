@@ -180,7 +180,7 @@ classes. A file anywhere else is not found.
 src/scene_recon/models/
     pixelnerf/
         __init__.py
-        encoders.py       # ResNet-34, ...
+        encoders.py       # ConvNeXt V2, ...
         decoders.py       # ResNet-block MLP, ...
         model.py          # the top-level model
 ```
@@ -446,8 +446,10 @@ scene-recon train --config configs/smoke_test.yaml --set training.batch_size=8 e
 
 3. Write your models ([instructions above](#writing-a-network-instructions-for-model-authors)),
    describe each in `configs/models/`, and add them as runs to
-   `configs/suites/proposal_comparison.yaml`. Leave the training settings
-   alone: every model trains with the same recipe.
+   `configs/suites/proposal_comparison.yaml` and to its short trial,
+   `configs/suites/proposal_comparison_trial.yaml` (a test checks that the
+   two list the same runs). Leave the training settings alone: every model
+   trains with the same recipe.
 
 ## Repository layout
 

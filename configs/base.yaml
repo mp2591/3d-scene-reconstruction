@@ -128,9 +128,9 @@ evaluation:
   save_images: false        # Save every rendered view under <run_dir>/renders/ (large on the full test set).
   num_preview_scenes: 4     # Scenes whose first rendered view is always saved, for side-by-side comparisons.
   # Rendered views each metric scores at once (validation uses it too). It
-  # changes no score, only memory: LPIPS keeps its network's activations for
-  # every view it is given, so all 250 views of a car at once would need
-  # several GB on each of the four runs.
+  # changes the scores by rounding only, and the memory scoring needs: LPIPS
+  # keeps its network's activations for every view it is given, so all 250
+  # views of a car at once would need several GB on each of the four runs.
   metric_batch_size: 50
 
 # Rendering-speed measurement (`scene-recon profile`). Renders full frames of

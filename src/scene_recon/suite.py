@@ -10,8 +10,8 @@ architectures being compared in the proposal::
       base: [../base.yaml, ../data/srn_cars.yaml]
 
     runs:                         # executed in this order
-      pixelnerf_resnet34:
-        base: ../models/pixelnerf_resnet34.yaml
+      convnextv2_mlp:
+        base: ../models/convnextv2_mlp.yaml
       hiera_transformer:
         base: ../models/hiera_transformer.yaml
         optimization:
@@ -37,6 +37,17 @@ afterwards, one run at a time, with the GPU to itself. Without the key, runs
 go one after another. With them in parallel, an optional
 ``report_every_minutes: 30`` also rewrites the report that often while they
 train, with every run's curves so far.
+
+Two optional keys keep a suite what its file says it is:
+
+* ``fixed_settings: [training.first_phase_steps, ...]``: settings that
+  ``--set`` may not change. A run whose value after ``--set`` differs from
+  the one its files give is refused, and nothing starts.
+* ``train_past_first_phase: true``: every run must train more steps than its
+  first phase lasts (``training.num_steps`` above
+  ``training.first_phase_steps``), so that it also trains on whole images.
+
+A shorter trial of such a suite then needs a suite file of its own.
 
 Running a suite:
 
@@ -88,7 +99,7 @@ from scene_recon.stages import STAGES, check_run_can_start, run_evaluation, run_
 logger = logging.getLogger(__name__)
 
 _SUITE_KEYS = {"suite_name", "stages", "common", "runs"}
-_OPTIONAL_SUITE_KEYS = {"seeds", "parallel_runs", "report_every_minutes"}
+_OPTIONAL_SUITE_KEYS = {"seeds", "parallel_runs", "report_every_minutes", "fixed_settings", "train_past_first_phase"}
 # Letters, digits and _ . + -, but not "." or ".." alone, which are not directory names of their own.
 _VALID_NAME = re.compile(r"^(?!\.+$)[A-Za-z0-9_.+-]+$")
 
@@ -153,6 +164,8 @@ def load_suite(path: str | Path, overrides: Sequence[str] = ()) -> Suite:
     seeds = _checked_seeds(content.get("seeds"))
     parallel_runs = _checked_parallel_runs(content.get("parallel_runs", 1))
     report_every_minutes = _checked_report_every_minutes(content.get("report_every_minutes"))
+    fixed_settings = _checked_fixed_settings(content.get("fixed_settings", []))
+    train_past_first_phase = _checked_train_past_first_phase(content.get("train_past_first_phase", False))
     runs = content["runs"]
     if not isinstance(runs, Mapping) or not runs:
         raise ConfigError(f"'runs' in {path} must be a non-empty mapping from run name to config.")
@@ -166,8 +179,10 @@ def load_suite(path: str | Path, overrides: Sequence[str] = ()) -> Suite:
         try:
             run_name = _checked_run_name(run_name)
             raw = merge_configs(common, resolve_bases(fragment or {}, relative_to=path.parent))
+            from_files = copy.deepcopy(raw)
             for override in overrides:
                 apply_override(raw, override)
+            _check_fixed_settings(fixed_settings, from_files, raw)
             raw_configs[run_name] = raw
         except ConfigError as error:
             problems[run_name] = str(error)
@@ -190,6 +205,8 @@ def load_suite(path: str | Path, overrides: Sequence[str] = ()) -> Suite:
                 replicate["experiment"]["seed"] = seed
             try:
                 configs[key] = parse_config(replicate)
+                if train_past_first_phase:
+                    _check_trains_past_first_phase(configs[key])
                 groups[run_name].append(key)
             except ConfigError as error:
                 problems[run_name] = str(error)
@@ -531,6 +548,63 @@ def _checked_parallel_runs(parallel_runs: Any) -> int:
     if not isinstance(parallel_runs, int) or isinstance(parallel_runs, bool) or parallel_runs < 1:
         raise ConfigError(f"'parallel_runs' must be a whole number of at least 1, got {parallel_runs!r}.")
     return parallel_runs
+
+
+def _checked_fixed_settings(settings: Any) -> list[str]:
+    """The settings ``--set`` may not change: a list of dotted names such as ``training.first_phase_steps``."""
+    valid = isinstance(settings, list) and all(isinstance(name, str) and name.strip() for name in settings)
+    if not valid:
+        raise ConfigError(f"'fixed_settings' must be a list of dotted setting names, got {settings!r}.")
+    return settings
+
+
+def _checked_train_past_first_phase(value: Any) -> bool:
+    if not isinstance(value, bool):
+        raise ConfigError(f"'train_past_first_phase' must be true or false, got {value!r}.")
+    return value
+
+
+_MISSING = object()
+"""What ``_setting_value`` returns for a setting the config does not have."""
+
+
+def _setting_value(raw: Mapping[str, Any], dotted_name: str) -> Any:
+    """The value of a dotted setting such as ``training.num_steps`` in a raw config, or ``_MISSING``."""
+    value: Any = raw
+    for key in dotted_name.split("."):
+        if not isinstance(value, Mapping) or key not in value:
+            return _MISSING
+        value = value[key]
+    return value
+
+
+def _check_fixed_settings(fixed_settings: list[str], from_files: Mapping[str, Any], raw: Mapping[str, Any]) -> None:
+    """Refuse a ``--set`` that changes one of the suite's fixed settings.
+
+    ``from_files`` is the run's config as its files give it, ``raw`` the same
+    after ``--set``.
+    """
+    for name in fixed_settings:
+        before = _setting_value(from_files, name)
+        if before is _MISSING:
+            raise ConfigError(f"'fixed_settings' lists {name}, which is not a setting of this run.")
+        after = _setting_value(raw, name)
+        if after != before:
+            raise ConfigError(
+                f"--set may not change {name} in this suite (it is in 'fixed_settings'): the suite file gives "
+                f"{before!r}, --set made it {'nothing' if after is _MISSING else repr(after)}."
+            )
+
+
+def _check_trains_past_first_phase(config: Config) -> None:
+    """With ``train_past_first_phase``, a run must train at least one step on whole images."""
+    steps, first_phase = config.training.num_steps, config.training.first_phase_steps
+    if steps <= first_phase:
+        raise ConfigError(
+            f"training.num_steps is {steps:,}, but the first phase lasts {first_phase:,} steps "
+            "(training.first_phase_steps): the run would never train on whole images. The suite asks for "
+            "more steps than the first phase ('train_past_first_phase')."
+        )
 
 
 def _replicates(run_name: str, seeds: list[int] | None) -> list[tuple[str, int | None]]:

@@ -39,12 +39,14 @@
 #      so none can fall back to the processor unnoticed. Also prints the GPU
 #      memory, processors and shared memory this machine gives the runs, and
 #      warns if the repository or the output folder is on a container's own disk.
-#   1. A short trial of every run, under <output>/trial, so that a problem with
-#      this machine shows up within minutes, not after hours. Then, once, an
-#      estimate of how long the rest takes on this machine for a few budgets
-#      (scene-recon estimate-time), kept in <output>/time_estimate.txt. To
-#      change the budget, stop the script (Ctrl-c) and start it again with
-#      another STEPS_PER_RUN before the first run has saved its first checkpoint.
+#   1. A short trial of every run (configs/suites/proposal_comparison_trial.yaml),
+#      under <output>/trial, so that a problem with this machine shows up before
+#      the long run starts: the four runs train together for a few steps and
+#      each scores one whole test car. Then, once, an estimate of how long the
+#      rest takes on this machine for a few budgets (scene-recon estimate-time),
+#      kept in <output>/time_estimate.txt. To change the budget, stop the script
+#      (Ctrl-c) and start it again with another STEPS_PER_RUN before the first
+#      run has saved its first checkpoint.
 #   2. The comparison: training to the end, scores as the evaluation section
 #      of configs/base.yaml says (every view that is not a source view, of
 #      the first 50 test scenes), speed. The report is
@@ -70,19 +72,12 @@ elif [ -n "$asked" ]; then
     exit 2
 fi
 comparison=configs/suites/proposal_comparison.yaml
+trial_suite=configs/suites/proposal_comparison_trial.yaml   # the short trial of step 1
 safety=0.9         # share of the hours that the estimate may fill when the budget is chosen (see the top)
 increment=25000    # with HOURSh, the budgets to choose from: this far apart, above the first phase
 
 # Settings given to every command: where the results go, and the GPU.
 settings=(experiment.output_dir="$output" experiment.device=cuda)
-
-# A few steps of every run, with every stage. Half of the steps in the first
-# phase (two source views, rays from the object), half after it. 50 views of
-# one test scene are scored, a whole batch of the metrics as configs/base.yaml
-# has it (evaluation.metric_batch_size), so that a lack of GPU memory while
-# scoring shows up in the trial too.
-trial=(training.num_steps=50 training.first_phase_steps=25 training.validate_every=50
-       training.checkpoint_every=50 evaluation.num_scenes=1 evaluation.num_target_views=50)
 
 mkdir -p "$output"
 # One launch per output folder at a time: two would train the same runs into the same files.
@@ -318,10 +313,11 @@ except Exception as error:
     print(f"Downloaded weights go to: cannot be read ({error})")
 EOF
 
-# What the trial and the time estimate are made for: every setting of every run, how many
-# train at once, the trial's settings and the GPU (its name and memory). Made again when any
-# of these changes, e.g. in a folder an older comparison used.
-made_for=$(python - "$comparison" "${trial[@]}" <<'EOF' | tr -d '\r'
+# What the trial and the time estimate are made for: every setting of every run of the
+# comparison and of its trial, their stages, how many runs train at once, and the GPU (its
+# name and memory). Made again when any of these changes, e.g. in a folder an older
+# comparison used.
+made_for=$(python - "$comparison" "$trial_suite" <<'EOF' | tr -d '\r'
 import json
 import sys
 
@@ -329,14 +325,15 @@ import torch
 
 from scene_recon.suite import load_suite
 
-suite = load_suite(sys.argv[1])
 gpu = torch.cuda.get_device_properties(0)
-made_for = {
-    "runs": {key: config.raw for key, config in suite.runs.items()},
-    "parallel_runs": suite.parallel_runs,
-    "trial": sys.argv[2:],
-    "gpu": [gpu.name, gpu.total_memory],
-}
+made_for = {"gpu": [gpu.name, gpu.total_memory]}
+for name, path in [("comparison", sys.argv[1]), ("trial", sys.argv[2])]:
+    suite = load_suite(path)
+    made_for[name] = {
+        "runs": {key: config.raw for key, config in suite.runs.items()},
+        "stages": suite.stages,
+        "parallel_runs": suite.parallel_runs,
+    }
 print(json.dumps(made_for, sort_keys=True, default=str))
 EOF
 )
@@ -351,29 +348,35 @@ made_for_this() {
 trial_dir="$output/trial/$(printf '%s' "$made_for" | sha256sum | cut -c 1-12)"
 if [ ! -e "$trial_dir/passed" ]; then
     log "Step 1: a short trial of every run in $trial_dir"
-    scene-recon run-suite --config "$comparison" --set "${settings[@]}" \
-        experiment.output_dir="$trial_dir" "${trial[@]}"
+    scene-recon run-suite --config "$trial_suite" --set "${settings[@]}" experiment.output_dir="$trial_dir"
     touch "$trial_dir/passed"
 fi
 
-# Made once. Without HOURSh, a failed estimate is reported and the runs go on without it.
+# The budgets to estimate: with HOURSh, the ones to choose from; otherwise this folder's and
+# the suite's own.
+if [ -n "$choose_budget" ]; then
+    budgets=$( (seq $((suite_first_phase + increment)) "$increment" "$suite_steps"; echo "$suite_steps") | sort -n -u)
+else
+    budgets=$(printf '%s\n' "$steps" "$suite_steps" | sort -n -u)
+fi
+# Made once for $made_for, and again when it lacks one of $budgets. Without HOURSh, a failed
+# estimate is reported and the runs go on without it.
 estimate="$output/time_estimate.txt"
 estimates_json="$output/time_estimate.json"   # the same estimates, for choosing the budget
 estimate_made_for="$output/time_estimate_made_for.json"
-if ! made_for_this "$estimate_made_for" || [ ! -e "$estimate" ] \
-        || { [ -n "$choose_budget" ] && [ ! -e "$estimates_json" ]; }; then
+estimated_budgets="$output/time_estimate_budgets"   # the budgets it has, one per line
+missing_budgets=$(comm -13 <(tr -d '\r' 2> /dev/null < "$estimated_budgets" | sort -u) \
+                           <(printf '%s\n' "$budgets" | sort -u))
+if ! made_for_this "$estimate_made_for" || [ ! -e "$estimate" ] || [ ! -e "$estimates_json" ] \
+        || [ -n "$missing_budgets" ]; then
     log "Step 1: timing every run on this machine, to estimate how long the rest takes"
-    rm -f "$estimate" "$estimates_json" "$estimate_made_for"   # an estimate made for something else
-    if [ -n "$choose_budget" ]; then
-        budgets=$( (seq $((suite_first_phase + increment)) "$increment" "$suite_steps"; echo "$suite_steps") | sort -n -u)
-    else
-        budgets=$(printf '%s\n' "$steps" "$suite_steps" | sort -n -u)
-    fi
+    rm -f "$estimate" "$estimates_json" "$estimate_made_for" "$estimated_budgets"   # made for something else
     # shellcheck disable=SC2086  # $budgets is a list of numbers
     if scene-recon estimate-time --config "$comparison" --steps $budgets --json "$estimates_json.partial" \
             --set "${settings[@]}" "${budget[@]}" > "$estimate.partial"; then
         mv "$estimates_json.partial" "$estimates_json"
         mv "$estimate.partial" "$estimate"
+        printf '%s\n' "$budgets" > "$estimated_budgets"
         printf '%s\n' "$made_for" > "$estimate_made_for"
     elif [ -n "$choose_budget" ]; then
         echo "The time estimate failed (see above), so no budget can be chosen for $asked." >&2
@@ -388,20 +391,20 @@ if [ -e "$estimate" ]; then
     cat "$estimate"
 fi
 if [ -n "$choose_budget" ]; then
+    # shellcheck disable=SC2086  # $budgets is a list of numbers
     steps=$(python - "$estimates_json" "$asked_hours" "$(cat "$started_file")" "$safety" "$output" \
-            "$suite_first_phase" <<'EOF'
+            $budgets <<'EOF'
 import sys
 import time
 from pathlib import Path
 
 from scene_recon.time_estimate import largest_budget_within, load_estimates
 
-# Only budgets that outlast the first phase (an estimate made by an older version of this
-# script may hold smaller ones).
-first_phase = int(sys.argv[6])
-estimates = [estimate for estimate in load_estimates(Path(sys.argv[1])) if estimate.steps > first_phase]
-if not estimates:
-    sys.exit(f"The time estimate has no budget above the first phase's {first_phase:,} steps; delete {sys.argv[1]}.")
+# Only the budgets to choose from: the estimate may also hold others, made for an earlier start.
+candidates = {int(steps) for steps in sys.argv[6:]}
+estimates = [estimate for estimate in load_estimates(Path(sys.argv[1])) if estimate.steps in candidates]
+if {estimate.steps for estimate in estimates} != candidates:
+    sys.exit(f"The time estimate lacks some of the budgets {sorted(candidates)}; delete {sys.argv[1]}.")
 hours, started, safety = float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4])
 left = hours - (time.time() - started) / 3600
 steps = largest_budget_within(estimates, left * safety)
@@ -412,10 +415,8 @@ if steps is None:
     sys.exit(
         f"Even {smallest.steps:,} steps per run are estimated to take {smallest.first_scores:.1f} hours until the "
         f"report, more than the {left * safety:.1f} hours it may fill: {left:.1f} hours are left, and a tenth is "
-        "kept to spare. Either start again with a number of steps, to train and score that many anyway "
-        f"(bash scripts/run_comparison.sh {sys.argv[5]} {smallest.steps}), or score fewer views: lower "
-        "evaluation.num_target_views in configs/base.yaml (e.g. 25 evenly spaced views of each test scene) and "
-        "start again with the hours; the estimate is then made again."
+        "kept to spare. Start again with more hours, or with a number of steps, to train and score that many "
+        f"anyway (bash scripts/run_comparison.sh {sys.argv[5]} {smallest.steps})."
     )
 print(steps)
 EOF

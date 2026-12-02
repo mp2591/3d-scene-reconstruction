@@ -18,45 +18,66 @@
 #
 # Run it with scripts/run_comparison.sh, which does everything in order and
 # can be left alone (docs/running_on_a_gpu_server.md):
-#   1. a short trial of every run, in a folder of its own, and an estimate of
-#      how long the rest takes on the machine;
+#   1. a short trial of every run (proposal_comparison_trial.yaml), in a
+#      folder of its own, and an estimate of how long the rest takes on the
+#      machine;
 #   2. this file: training, scoring on the first 50 test scenes, speed.
 # scripts/run_comparison.sh can train another step budget (its second
 # argument, more than 300,000); it then replaces training.num_steps and
 # optimization.decay_steps. The first phase always ends at step 300,000.
 #
 # Keep the outputs outside OneDrive, which would upload every checkpoint
-# (several hundred MB, rewritten every 5,000 steps). If a trial of this file
-# wrote into the real output folder, delete its proposal_comparison/
-# directory first, or the real run resumes from the trial's checkpoints.
+# (several hundred MB, rewritten every 5,000 steps). The trial writes into
+# proposal_comparison_trial/, never into this suite's folder.
 #
 # Fixed once a run has trained: every setting that is not listed in
 # CONTINUATION_SETTINGS in src/scene_recon/provenance.py, for example the
 # seed, the training data and batch settings, the loss, the optimiser, every
 # learning rate and its schedule, the renderer's sample counts and the model.
 # Changing one means training the run again under a new name. Free to change
-# later: training.num_steps, evaluation, validation and profiling.
+# later: training.num_steps, validation, profiling, and the evaluation
+# settings that fixed_settings (below) does not list.
 #
 # By hand, each command on one line:
 #
 #   scene-recon run-suite --config configs/suites/proposal_comparison.yaml --set experiment.output_dir=runs
 #
-# A quick try of this file alone, in a folder that can be deleted afterwards:
+# A quick try of the four runs, in a folder that can be deleted afterwards:
 #
-#   scene-recon run-suite --config configs/suites/proposal_comparison.yaml --set training.num_steps=200 training.validate_every=100 evaluation.num_scenes=5 experiment.output_dir=runs/trial
+#   scene-recon run-suite --config configs/suites/proposal_comparison_trial.yaml --set experiment.output_dir=runs/trial
 
 suite_name: proposal_comparison
 stages: [train, evaluate, profile]
+# What makes this pixelNeRF's training and benchmark. --set on the command
+# line may not change these settings, and every run must train more steps
+# than the first phase lasts, so that it also trains on whole images.
+# Otherwise nothing starts. The values are in configs/base.yaml.
+fixed_settings:
+  - training.batch_size
+  - training.rays_per_scene
+  - training.views_per_scene
+  - training.num_source_views
+  - training.first_phase_steps              # whole images from step 300,000 on
+  - training.first_phase_num_source_views
+  - training.first_phase_rays_in_object_box
+  - optimization.learning_rate
+  - evaluation.source_view_sets
+  - evaluation.metrics
+  - evaluation.num_scenes                   # the first 50 test cars
+  - evaluation.num_target_views             # every view that is not a source view
+train_past_first_phase: true
 # One seed for now. Listing it keeps every run in <run>/seed_0/, so that more
 # seeds ([0, 1, 2]) can be added later without moving or retraining seed 0.
 seeds: [0]
 # Train and score the four runs at the same time, each in a process of its
 # own. On an RTX 4090 each of the earlier models needed at most about 22 GB of
 # GPU memory (the transformer decoder is not measured yet), so four should fit
-# on the GH200's 96 GB; scripts/run_comparison.sh trains all four together
-# for a few steps first, so a lack of memory shows up within minutes.
-# Rendering speed is still measured one run at a time, at the end. On a GPU
-# with 24 GB, set this to 1.
+# on the GH200's 96 GB; scripts/run_comparison.sh first trains all four
+# together for a few steps and scores one whole test car with each, so a lack
+# of memory shows up before the long run starts. Rendering speed is still
+# measured one run at a time, at the end. The comparison needs a GPU that
+# fits all four: training times measured with fewer runs at once would not
+# compare.
 parallel_runs: 4
 # While they train, the report (runs/proposal_comparison/summary.md) is
 # rewritten this often, with every run's loss and validation curves so far.

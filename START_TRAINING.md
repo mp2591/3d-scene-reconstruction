@@ -27,9 +27,10 @@ two source views and rays from the box around the car for the first
 300,000, then one or two source views and the whole image. The report
 scores every view that is not a source view of each of the first 50 test
 cars (250 views per car with 1 source view, 249 with 2), not all 704 test
-cars of pixelNeRF's benchmark: 50 cars of about 250 views each still give a
-mean per car that varies little, at a fourteenth of the scoring time. About
-15 minutes in, the script times the four runs together on this machine and
+cars of pixelNeRF's benchmark, at a fourteenth of the scoring time. The
+paired comparison (each model minus the reference, car by car) then rests on
+50 differences; the report gives their mean and confidence interval. After
+a short trial, the script times the four runs together on this machine and
 prints how long training and scoring will take.
 
 ## Before you start
@@ -60,8 +61,8 @@ On a Run:ai cluster, when you submit the workload:
       the end, with nothing else scheduled on that GPU. The earlier models
       needed up to about 22 GB each on an RTX 4090, so the four runs may need
       up to about 90 GB together (the transformer decoder is not measured
-      yet; the trial, see "In the first 20 minutes", shows within minutes
-      whether they fit). The speeds are only comparable when every
+      yet; the trial, see "At the start", shows before the long
+      run whether they fit). The speeds are only comparable when every
       run had the same GPU.
 
 ## 1. Prepare the machine (about 20 minutes)
@@ -108,13 +109,14 @@ use another name, for example `bash scripts/run_comparison.sh runs2`, and
 read `runs2` for `runs` below. Everything is also written to
 `runs/run_comparison.log`.
 
-## 3. In the first 20 minutes
+## 3. At the start
 
 The script first checks the GPU and prints what the machine gives the runs:
 GPU memory, processors, shared memory. Check these. Then it trains every run
-for 50 steps under `runs/trial` (all four at once, so a lack of GPU memory
-shows here), times the four runs together and prints how long training
-and scoring take (also kept in `runs/time_estimate.txt`). Check, before the
+for 50 steps under `runs/trial` and scores one whole test car with each
+(all four at once, so a lack of GPU memory shows here), times the four runs
+together and prints how long training and scoring take (also kept in
+`runs/time_estimate.txt`). Check, before the
 first runs reach 5,000 steps:
 
 - [ ] The log says "This folder trains 400000 steps per run", and

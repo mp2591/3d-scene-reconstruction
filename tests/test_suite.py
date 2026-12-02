@@ -835,6 +835,124 @@ def test_the_proposal_comparison_loads_as_shipped():
         assert (config.evaluation.num_scenes, config.evaluation.num_target_views) == (50, None)
 
 
+def _with_suite_keys(path: Path, **keys) -> Path:
+    """Add top-level keys to a suite file written by ``_write_suite``."""
+    content = yaml.safe_load(path.read_text())
+    content.update(keys)
+    path.write_text(yaml.safe_dump(content, sort_keys=False))
+    return path
+
+
+def test_set_cannot_change_a_fixed_setting(tmp_path: Path):
+    path = _with_suite_keys(
+        _write_suite(tmp_path, TWO_RUNS), fixed_settings=["training.first_phase_steps", "evaluation.num_target_views"]
+    )
+
+    with pytest.raises(ConfigError, match="training.first_phase_steps.*fixed_settings"):
+        load_suite(path, overrides=["training.first_phase_steps=1"])
+    with pytest.raises(ConfigError, match="evaluation.num_target_views"):
+        load_suite(path, overrides=["evaluation.num_target_views=null"])
+    # Replacing the whole section changes the setting too.
+    with pytest.raises(ConfigError, match="training.first_phase_steps"):
+        load_suite(path, overrides=["training={num_steps: 4}"])
+    # Other settings, and the fixed ones at the value the files give, are free.
+    suite = load_suite(path, overrides=["training.num_steps=6", "training.first_phase_steps=0"])
+    assert {config.training.num_steps for config in suite.runs.values()} == {6}
+
+
+def test_a_fixed_setting_must_exist(tmp_path: Path):
+    path = _with_suite_keys(_write_suite(tmp_path, TWO_RUNS), fixed_settings=["training.first_fase_steps"])
+
+    with pytest.raises(ConfigError, match="training.first_fase_steps, which is not a setting"):
+        load_suite(path)
+
+
+@pytest.mark.parametrize(
+    ("keys", "message"),
+    [
+        ({"fixed_settings": "training.num_steps"}, "fixed_settings"),
+        ({"fixed_settings": [3]}, "fixed_settings"),
+        ({"train_past_first_phase": "yes"}, "train_past_first_phase"),
+    ],
+)
+def test_invalid_protection_keys_are_rejected(tmp_path: Path, keys: dict, message: str):
+    with pytest.raises(ConfigError, match=message):
+        load_suite(_with_suite_keys(_write_suite(tmp_path, TWO_RUNS), **keys))
+
+
+def test_a_suite_can_require_training_past_the_first_phase(tmp_path: Path):
+    path = _with_suite_keys(_write_suite(tmp_path, TWO_RUNS), train_past_first_phase=True)
+
+    assert load_suite(path, overrides=["training.first_phase_steps=3"])  # 4 steps: one on whole images
+    with pytest.raises(ConfigError, match="never train on whole images"):
+        load_suite(path, overrides=["training.first_phase_steps=4"])
+    with pytest.raises(ConfigError, match="never train on whole images"):
+        load_suite(path, overrides=["training.first_phase_steps=3", "training.num_steps=2"])
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        ["training.num_steps=300000"],  # ends with the first phase: never a whole image
+        ["training.num_steps=25000", "optimization.decay_steps=25000"],
+        ["training.num_steps=350000", "training.first_phase_steps=25"],  # switches far too early
+        ["training.first_phase_steps=200000"],
+        ["training.first_phase_rays_in_object_box=false"],
+        ["training.num_source_views=[2]"],
+        ["evaluation.num_scenes=5"],  # fewer test cars
+        ["evaluation.num_target_views=25"],  # fewer views of each
+        ["evaluation.source_view_sets=[[64]]"],
+    ],
+)
+def test_the_proposal_comparison_refuses_another_protocol(overrides: list[str]):
+    """Whatever --set asks for, the comparison switches to whole images at step 300,000 and scores 50 whole cars."""
+    with pytest.raises(ConfigError):
+        load_suite(CONFIG_DIR / "suites" / "proposal_comparison.yaml", overrides=overrides)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        ["experiment.output_dir=elsewhere", "experiment.device=cuda"],  # what scripts/run_comparison.sh sets
+        ["training.num_steps=350000", "optimization.decay_steps=350000"],  # another budget, past the first phase
+        ["training.num_steps=450000", "optimization.decay_steps=400000"],  # time to spare: train further
+        ["evaluation.metric_batch_size=10"],  # less memory while scoring
+    ],
+)
+def test_the_proposal_comparison_accepts_what_the_guides_ask_for(overrides: list[str]):
+    suite = load_suite(CONFIG_DIR / "suites" / "proposal_comparison.yaml", overrides=overrides)
+
+    for config in suite.runs.values():
+        assert config.training.first_phase_steps == 300_000
+
+
+def test_the_trial_is_the_comparison_with_a_few_steps():
+    """The trial (scripts/run_comparison.sh, step 1) checks the very runs of the comparison, scored as there."""
+    comparison = load_suite(CONFIG_DIR / "suites" / "proposal_comparison.yaml")
+    trial = load_suite(CONFIG_DIR / "suites" / "proposal_comparison_trial.yaml")
+
+    assert list(trial.runs) == list(comparison.runs)  # the same runs and seeds, in the same order
+    assert (trial.stages, trial.parallel_runs) == (comparison.stages, comparison.parallel_runs)
+    allowed = {
+        "training.num_steps",
+        "training.first_phase_steps",
+        "training.validate_every",
+        "training.checkpoint_every",
+        "evaluation.num_scenes",
+        "experiment.output_dir",  # each suite writes into a folder of its own
+    }
+    for key, config in comparison.runs.items():
+        real, short = flatten_settings(config.raw), flatten_settings(trial.runs[key].raw)
+        assert set(real) == set(short)
+        assert {name for name in real if real[name] != short[name]} <= allowed, key
+        training = trial.runs[key].training
+        assert 0 < training.first_phase_steps < training.num_steps  # both phases are tried
+        # One whole test car: every view that is not a source view, as the comparison scores each car.
+        evaluation = trial.runs[key].evaluation
+        assert (evaluation.num_scenes, evaluation.num_target_views) == (1, None)
+    assert trial.directory != comparison.directory
+
+
 def test_every_comparison_run_trains_with_the_same_untuned_recipe():
     """The runs of each seed differ in their model alone: the same training, schedule and measurement for all."""
     comparison = load_suite(CONFIG_DIR / "suites" / "proposal_comparison.yaml")
@@ -858,6 +976,11 @@ def test_every_comparison_run_trains_with_the_same_untuned_recipe():
     for config in comparison.runs.values():
         assert (config.training.first_phase_steps, config.training.num_steps) == (300_000, 400_000)
         assert config.optimization.decay_steps == config.training.num_steps
+        assert config.training.first_phase_rays_in_object_box is True
+        assert list(config.training.first_phase_num_source_views) == [2]
+        assert list(config.training.num_source_views) == [1, 2]
+        assert (config.training.batch_size, config.training.rays_per_scene) == (4, 128)
+        assert [list(views) for views in config.evaluation.source_view_sets] == [[64], [64, 104]]
 
 
 def _budget_settings(steps: int, suite_steps: int, suite_first_phase: int) -> list[str]:

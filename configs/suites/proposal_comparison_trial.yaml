@@ -1,0 +1,44 @@
+# A short trial of the comparison (proposal_comparison.yaml): the same four
+# runs, trained together and scored as there, but for a few steps only.
+# scripts/run_comparison.sh runs it first, so that a problem with the machine
+# shows up before the long run starts, not hours into it.
+#
+# It differs from the comparison in these settings alone (a test checks
+# this, tests/test_suite.py):
+#   - 50 training steps, half of them in the first phase (two source views,
+#     rays from the box around the car), half after it (one or two source
+#     views, rays from the whole image);
+#   - a validation and a checkpoint at the end;
+#   - one test car scored, with every view that is not a source view, as
+#     the comparison scores each of its cars, so that scoring needs as much
+#     GPU memory here as there.
+# Its results mean nothing: the trial only checks that everything runs.
+#
+# By hand, in a folder that can be deleted afterwards (one line):
+#
+#   scene-recon run-suite --config configs/suites/proposal_comparison_trial.yaml --set experiment.output_dir=runs/trial
+
+suite_name: proposal_comparison_trial
+stages: [train, evaluate, profile]
+seeds: [0]
+parallel_runs: 4
+
+common:
+  base: [../base.yaml, ../data/srn_cars.yaml]
+  training:
+    num_steps: 50
+    first_phase_steps: 25
+    validate_every: 50
+    checkpoint_every: 50
+  evaluation:
+    num_scenes: 1
+
+runs:
+  convnextv2_mlp:
+    base: ../models/convnextv2_mlp.yaml
+  hiera_mlp:
+    base: ../models/hiera_mlp.yaml
+  convnextv2_transformer:
+    base: ../models/convnextv2_transformer.yaml
+  hiera_transformer:
+    base: ../models/hiera_transformer.yaml

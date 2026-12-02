@@ -35,7 +35,7 @@ runs:                                  # executed top to bottom
       decoder: {name: pixelnerf_mlp}
 ```
 
-The file has four required keys and three optional keys:
+The file has four required keys and five optional keys:
 
 | Key          | Meaning                                                                         |
 |--------------|---------------------------------------------------------------------------------|
@@ -46,6 +46,8 @@ The file has four required keys and three optional keys:
 | `seeds`      | Optional. Repeat every run once per seed, e.g. `[0, 1, 2]`; see [Several seeds](#several-seeds). |
 | `parallel_runs` | Optional. How many runs train and are scored at the same time, e.g. `3`. Without it, one after another. |
 | `report_every_minutes` | Optional. While runs train in parallel, also rewrite the report this often, e.g. `30`, with every run's curves so far. Without it, the report is rewritten after each run. |
+| `fixed_settings` | Optional. Settings that `--set` may not change, e.g. `[training.first_phase_steps, evaluation.num_scenes]`. A run whose value after `--set` differs from its files' is refused, and nothing starts. |
+| `train_past_first_phase` | Optional. `true`: every run must train more steps than its first phase lasts (`training.num_steps` above `training.first_phase_steps`), so that it also trains on whole images. |
 
 `common` and each run are ordinary config fragments, written exactly like the
 config files described in [configuration.md](configuration.md). They can use
@@ -301,7 +303,16 @@ interval excludes zero *and* it is larger than the spread between seeds.
 before committing GPU days to it:
 
 ```bash
-scene-recon run-suite --config configs/suites/proposal_comparison.yaml --set training.num_steps=200 training.validate_every=100 evaluation.num_scenes=5 experiment.output_dir=runs/trial
+scene-recon run-suite --config configs/suites/my_suite.yaml --set training.num_steps=200 training.validate_every=100 evaluation.num_scenes=5 experiment.output_dir=runs/trial
+```
+
+A suite with `fixed_settings` or `train_past_first_phase` refuses such a
+`--set`, so its trial needs a suite file of its own. The proposal's
+comparison has one, the same four runs for 50 steps, each scoring one test
+car:
+
+```bash
+scene-recon run-suite --config configs/suites/proposal_comparison_trial.yaml --set experiment.output_dir=runs/trial
 ```
 
 Without `experiment.output_dir`, the trial writes into the same directory as

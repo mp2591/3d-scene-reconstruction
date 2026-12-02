@@ -228,8 +228,9 @@ def evaluation_settings(config: Config) -> dict[str, Any]:
 
     A trained run is evaluated at the float32 precision it was trained with (it is
     part of its training identity); it is recorded here for models evaluated as built.
-    ``evaluation.metric_batch_size`` is left out: it changes no score, so lowering
-    it after scoring ran out of memory keeps the evaluations already made.
+    ``evaluation.metric_batch_size`` is left out: it changes the scores by rounding
+    only, so lowering it after scoring ran out of memory keeps the evaluations
+    already made.
     """
     evaluation = {name: value for name, value in config.raw["evaluation"].items() if name != "metric_batch_size"}
     return _canonical(
