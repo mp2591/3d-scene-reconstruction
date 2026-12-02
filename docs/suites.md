@@ -35,7 +35,7 @@ runs:                                  # executed top to bottom
       decoder: {name: pixelnerf_mlp}
 ```
 
-The file has four required keys and five optional keys:
+The file has four required keys and six optional keys:
 
 | Key          | Meaning                                                                         |
 |--------------|---------------------------------------------------------------------------------|
@@ -48,6 +48,7 @@ The file has four required keys and five optional keys:
 | `report_every_minutes` | Optional. While runs train in parallel, also rewrite the report this often, e.g. `30`, with every run's curves so far. Without it, the report is rewritten after each run. |
 | `free_settings` | Optional. The only settings `--set` may change, e.g. `[experiment.output_dir, training.num_steps]`; a section name frees every setting in it. A run whose other settings differ after `--set` from its files' is refused, and nothing starts. Without the key, `--set` may change anything. |
 | `train_past_first_phase` | Optional. `true`: every run must train more steps than its first phase lasts (`training.num_steps` above `training.first_phase_steps`), so that it also trains on whole images. |
+| `decay_over_budget` | Optional. `true`: a run that starts training must let its learning rate fall over its whole budget (`optimization.decay_steps` equal to `training.num_steps`). A run that continues from a checkpoint keeps its own `decay_steps`. |
 
 `common` and each run are ordinary config fragments, written exactly like the
 config files described in [configuration.md](configuration.md). They can use
@@ -306,12 +307,16 @@ before committing GPU days to it:
 scene-recon run-suite --config configs/suites/my_suite.yaml --set training.num_steps=200 training.validate_every=100 evaluation.num_scenes=5 experiment.output_dir=runs/trial
 ```
 
-Without `experiment.output_dir`, such a trial writes into the same directory
-as the real suite would. Delete `runs/<suite_name>/` afterwards, or the real
-run will resume from the trial's checkpoints.
+Without `experiment.output_dir` on the command line, such a trial writes
+into the same directory as the real suite would,
+`<experiment.output_dir>/<suite_name>/` with the output folder the suite's
+files give. Delete that directory afterwards, or the real run will resume
+from the trial's checkpoints.
 
-A suite with `free_settings` or `train_past_first_phase` refuses such a
-`--set`, so its trial needs a suite file of its own. The proposal's
+A suite with `free_settings` refuses a `--set` of any setting it does not
+list, and one with `train_past_first_phase` refuses fewer steps than its
+first phase, so a short trial of such a suite usually needs a suite file of
+its own. The proposal's
 comparison has one, the same four runs for 50 steps, each scoring one test
 car. Its suite name differs, so it writes into
 `runs/trial/proposal_comparison_trial/`, never into the comparison's folder,

@@ -884,7 +884,9 @@ def test_a_free_setting_must_exist(tmp_path: Path):
     [
         ({"free_settings": "training.num_steps"}, "free_settings"),
         ({"free_settings": [3]}, "free_settings"),
+        ({"free_settings": None}, "free_settings"),  # an empty "free_settings:" frees nothing by mistake
         ({"train_past_first_phase": "yes"}, "train_past_first_phase"),
+        ({"decay_over_budget": "yes"}, "decay_over_budget"),
     ],
 )
 def test_invalid_protection_keys_are_rejected(tmp_path: Path, keys: dict, message: str):
@@ -900,6 +902,26 @@ def test_a_suite_can_require_training_past_the_first_phase(tmp_path: Path):
         load_suite(path, overrides=["training.first_phase_steps=4"])
     with pytest.raises(ConfigError, match="never train on whole images"):
         load_suite(path, overrides=["training.first_phase_steps=3", "training.num_steps=2"])
+
+
+def test_a_run_that_starts_training_lets_its_learning_rate_fall_over_its_whole_budget(tmp_path: Path):
+    path = _with_suite_keys(_write_suite(tmp_path, TWO_RUNS), decay_over_budget=True)
+
+    with pytest.raises(PreflightError, match="decay_steps"):
+        run_suite(load_suite(path, overrides=["optimization.decay_steps=3"]))  # 4 training steps
+    assert run_suite(load_suite(path, overrides=["optimization.decay_steps=4"])) == {}
+    # Training further keeps the schedule the runs were trained with.
+    assert run_suite(load_suite(path, overrides=["optimization.decay_steps=4", "training.num_steps=6"])) == {}
+
+
+def test_the_proposal_comparison_refuses_another_learning_rate_schedule(tmp_path: Path):
+    suite = load_suite(
+        CONFIG_DIR / "suites" / "proposal_comparison.yaml",
+        overrides=["optimization.decay_steps=1", f"experiment.output_dir={tmp_path}"],
+    )
+
+    with pytest.raises(PreflightError, match="decay_steps"):
+        run_suite(suite)
 
 
 @pytest.mark.parametrize(
@@ -942,6 +964,11 @@ def test_the_proposal_comparison_accepts_what_the_guides_ask_for(overrides: list
 
     for config in suite.runs.values():
         assert config.training.first_phase_steps == 300_000
+        settings = flatten_settings(config.raw)
+        for override in overrides:
+            name, value = override.split("=", 1)
+            if name != "experiment.output_dir":  # the suite writes into a folder of its own inside it
+                assert settings[name] == yaml.safe_load(value), name
 
 
 def test_the_trial_is_the_comparison_with_a_few_steps():

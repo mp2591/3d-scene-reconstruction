@@ -188,9 +188,11 @@ class Evaluator:
             preview = ScenePreview(
                 scene_id=scene_id,
                 target_view=target_view_indices[0],
-                source_images=source_views.images[0].cpu(),
-                prediction=prediction[0].cpu(),
-                truth=ground_truth[0].cpu(),
+                # Copies, so that a preview never keeps every view of the scene alive (on a CPU,
+                # .cpu() of a slice would share the whole tensor's memory).
+                source_images=source_views.images[0].to("cpu", copy=True),
+                prediction=prediction[0].to("cpu", copy=True),
+                truth=ground_truth[0].to("cpu", copy=True),
             )
         if image_dir is not None:
             for image, view_index in zip(prediction, target_view_indices):

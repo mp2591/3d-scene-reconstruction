@@ -367,12 +367,14 @@ estimate_made_for="$output/time_estimate_made_for.json"
 # The budgets of $budgets that the estimate lacks (all of them if it cannot be read).
 # shellcheck disable=SC2086  # $budgets is a list of numbers
 missing_budgets=$(python - "$estimates_json" $budgets <<'EOF' | tr -d '\r'
-import json
 import sys
+from pathlib import Path
 
-try:
-    estimated = {entry["steps"] for entry in json.loads(open(sys.argv[1], encoding="utf-8").read())}
-except (OSError, ValueError, KeyError, TypeError):
+from scene_recon.time_estimate import load_estimates
+
+try:  # read as the budget is chosen from it; an estimate that cannot be read is made again
+    estimated = {estimate.steps for estimate in load_estimates(Path(sys.argv[1]))}
+except Exception:
     estimated = set()
 print(" ".join(steps for steps in sys.argv[2:] if int(steps) not in estimated))
 EOF

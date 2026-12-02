@@ -38,7 +38,7 @@ go one after another. With them in parallel, an optional
 ``report_every_minutes: 30`` also rewrites the report that often while they
 train, with every run's curves so far.
 
-Two optional keys keep a suite what its file says it is:
+Three optional keys keep a suite what its file says it is:
 
 * ``free_settings: [training.num_steps, ...]``: the only settings ``--set``
   may change. A run whose other settings differ after ``--set`` from what
@@ -47,6 +47,10 @@ Two optional keys keep a suite what its file says it is:
 * ``train_past_first_phase: true``: every run must train more steps than its
   first phase lasts (``training.num_steps`` above
   ``training.first_phase_steps``), so that it also trains on whole images.
+* ``decay_over_budget: true``: a run that starts training lets its learning
+  rate fall over its whole budget (``optimization.decay_steps`` equal to
+  ``training.num_steps``). A run that continues from a checkpoint keeps the
+  ``decay_steps`` it was trained with, and may train past them.
 
 A shorter trial of such a suite then needs a suite file of its own.
 
@@ -100,7 +104,14 @@ from scene_recon.stages import STAGES, check_run_can_start, run_evaluation, run_
 logger = logging.getLogger(__name__)
 
 _SUITE_KEYS = {"suite_name", "stages", "common", "runs"}
-_OPTIONAL_SUITE_KEYS = {"seeds", "parallel_runs", "report_every_minutes", "free_settings", "train_past_first_phase"}
+_OPTIONAL_SUITE_KEYS = {
+    "seeds",
+    "parallel_runs",
+    "report_every_minutes",
+    "free_settings",
+    "train_past_first_phase",
+    "decay_over_budget",
+}
 # Letters, digits and _ . + -, but not "." or ".." alone, which are not directory names of their own.
 _VALID_NAME = re.compile(r"^(?!\.+$)[A-Za-z0-9_.+-]+$")
 
@@ -140,6 +151,9 @@ class Suite:
     report_every_minutes: float | None
     """While runs train in parallel, the report is also rewritten this often. ``None``: only after each run."""
 
+    decay_over_budget: bool = False
+    """A run that starts training must have ``optimization.decay_steps`` equal to ``training.num_steps``."""
+
     def grouped_runs(self) -> dict[str, dict[str, Config]]:
         """Run name -> {key in ``runs``: config}, the shape the report expects."""
         return {name: {key: self.runs[key] for key in keys} for name, keys in self.groups.items()}
@@ -165,8 +179,10 @@ def load_suite(path: str | Path, overrides: Sequence[str] = ()) -> Suite:
     seeds = _checked_seeds(content.get("seeds"))
     parallel_runs = _checked_parallel_runs(content.get("parallel_runs", 1))
     report_every_minutes = _checked_report_every_minutes(content.get("report_every_minutes"))
-    free_settings = _checked_free_settings(content.get("free_settings"))
-    train_past_first_phase = _checked_train_past_first_phase(content.get("train_past_first_phase", False))
+    # An empty "free_settings:" is a mistake, not "anything is free": only a missing key means that.
+    free_settings = _checked_free_settings(content["free_settings"]) if "free_settings" in content else None
+    train_past_first_phase = _checked_flag(content.get("train_past_first_phase", False), "train_past_first_phase")
+    decay_over_budget = _checked_flag(content.get("decay_over_budget", False), "decay_over_budget")
     runs = content["runs"]
     if not isinstance(runs, Mapping) or not runs:
         raise ConfigError(f"'runs' in {path} must be a non-empty mapping from run name to config.")
@@ -231,6 +247,7 @@ def load_suite(path: str | Path, overrides: Sequence[str] = ()) -> Suite:
         groups=groups,
         parallel_runs=parallel_runs,
         report_every_minutes=report_every_minutes,
+        decay_over_budget=decay_over_budget,
     )
 
 
@@ -414,6 +431,8 @@ def _preflight(suite: Suite) -> None:
     for run_name, config in suite.runs.items():
         logger.info("Checking run '%s'", run_name)
         try:
+            if suite.decay_over_budget and "train" in suite.stages:
+                _check_decay_over_budget(config)
             check_run_can_start(config, suite.stages)
         except Exception as error:  # noqa: BLE001 - collect every problem, then report them together
             logger.debug("Preflight check of run '%s' failed", run_name, exc_info=True)
@@ -424,6 +443,23 @@ def _preflight(suite: Suite) -> None:
     if problems:
         raise PreflightError(
             f"{len(problems)} of {len(suite.runs)} run(s) cannot start; nothing was run.\n" + "\n".join(problems)
+        )
+
+
+def _check_decay_over_budget(config: Config) -> None:
+    """A run that starts training must let its learning rate fall over its whole budget.
+
+    A run that continues from a checkpoint is not checked here: it keeps the
+    ``decay_steps`` it was trained with (``check_run_can_start`` compares
+    them), and may train past them.
+    """
+    if read_progress(RunFiles(config.run_dir).checkpoint) is not None:
+        return
+    steps, decay_steps = config.training.num_steps, config.optimization.decay_steps
+    if decay_steps != steps:
+        raise ConfigError(
+            f"optimization.decay_steps is {decay_steps:,}, but a run that starts training lets its learning rate "
+            f"fall over its whole budget, training.num_steps ({steps:,}) ('decay_over_budget' in the suite file)."
         )
 
 
@@ -554,19 +590,20 @@ def _checked_parallel_runs(parallel_runs: Any) -> int:
     return parallel_runs
 
 
-def _checked_free_settings(settings: Any) -> list[str] | None:
-    """The only settings ``--set`` may change, as dotted names such as ``training.num_steps``; ``None``: any."""
-    if settings is None:
-        return None
+def _checked_free_settings(settings: Any) -> list[str]:
+    """The only settings ``--set`` may change, as dotted names such as ``training.num_steps``."""
     valid = isinstance(settings, list) and all(isinstance(name, str) and name.strip() for name in settings)
     if not valid:
-        raise ConfigError(f"'free_settings' must be a list of dotted setting names, got {settings!r}.")
+        raise ConfigError(
+            f"'free_settings' must be a list of dotted setting names ([] for none), got {settings!r}. "
+            "Leave the key out to let --set change any setting."
+        )
     return settings
 
 
-def _checked_train_past_first_phase(value: Any) -> bool:
+def _checked_flag(value: Any, key: str) -> bool:
     if not isinstance(value, bool):
-        raise ConfigError(f"'train_past_first_phase' must be true or false, got {value!r}.")
+        raise ConfigError(f"'{key}' must be true or false, got {value!r}.")
     return value
 
 

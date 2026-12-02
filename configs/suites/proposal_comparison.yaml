@@ -51,8 +51,10 @@ stages: [train, evaluate, profile]
 # The only settings --set on the command line may change. Everything else,
 # pixelNeRF's training (whole images from step 300,000 on) and benchmark
 # (every view of the first 50 test cars) among it, stays as the YAML files
-# say. And every run must train more steps than the first phase lasts, so
-# that it also trains on whole images. Otherwise nothing starts.
+# say. Every run must train more steps than the first phase lasts, so that it
+# also trains on whole images, and a run that starts training lets its
+# learning rate fall over its whole budget (decay_steps = num_steps; a run
+# that continues keeps its own). Otherwise nothing starts.
 free_settings:
   - experiment.output_dir                   # where the results go
   - experiment.device                       # the GPU
@@ -61,6 +63,7 @@ free_settings:
   - training.num_workers                    # loading processes; never change what is trained
   - evaluation.metric_batch_size            # memory while scoring
 train_past_first_phase: true
+decay_over_budget: true
 # One seed for now. Listing it keeps every run in <run>/seed_0/, so that more
 # seeds ([0, 1, 2]) can be added later without moving or retraining seed 0.
 seeds: [0]
