@@ -113,10 +113,9 @@ stops before training and says what to do.
   spare covers these. If timing them together fails, each is timed alone
   and counted one after another, which errs on the long side. On a shared
   GPU it only knows the sharing at the time it ran.
-- **Afterwards.** With another budget, record it in the repository (the
-  script says so when it finishes): `training.num_steps` and
-  `optimization.decay_steps` in the `common` block of
-  `configs/suites/proposal_comparison.yaml`.
+- **Afterwards.** Another budget is kept in `runs/steps_per_run` and in
+  each run's `config.yaml`. Leave `configs/suites/proposal_comparison.yaml`
+  as it is: its trial is checked against it.
 
 The estimate can also be made by hand, for any budgets, once the setup is
 done (one line; add `--set` options as the script does):
@@ -292,11 +291,12 @@ scene-recon run-suite --config $C --set $S   # 2. train, score the first 50 test
 
 For another step budget N (more than 300,000), add
 `training.num_steps=N optimization.decay_steps=N` to `--set`. The command
-carries on where it stopped when run again. `--set` cannot change the
-settings that make this pixelNeRF's comparison (`fixed_settings` in the
-suite file, for example the end of the first phase at step 300,000 and the
-50 test cars), and a budget of 300,000 steps or fewer is refused: nothing
-starts then. The short trial of step 1 has its own suite file:
+carries on where it stopped when run again. `--set` can change only the
+suite file's `free_settings` (the output folder, the device, the step
+budget, the loading processes and `evaluation.metric_batch_size`), and a
+budget of 300,000 steps or fewer is refused: nothing starts then. Everything
+else, for example the end of the first phase at step 300,000 and the 50
+test cars, stays as the YAML files say. The short trial of step 1 has its own suite file:
 `scene-recon run-suite --config configs/suites/proposal_comparison_trial.yaml --set experiment.output_dir=runs/trial experiment.device=cuda`.
 
 ## 2. Start the comparison
@@ -354,9 +354,9 @@ rsync -a --exclude checkpoints <user>@<server>:3d-scene-reconstruction/runs/ gpu
   same command again: finished work is kept.
 - **Not enough time left for the scoring.** The comparison scores every
   view of the 50 test cars that is not a source view; `--set` cannot
-  change that. Ask for more time on the machine. Scoring carries on where
-  it stopped: each run scores car after car, and a finished evaluation is
-  kept.
+  change that. Ask for more time on the machine. A run whose evaluation
+  finished keeps it; a run stopped while scoring scores its 50 cars again
+  from the first.
 - **Out of GPU memory while scoring.** Run step 2 again by hand with
   `--set evaluation.metric_batch_size=10` (views each metric scores at
   once; the scores change by rounding only). Training is kept.

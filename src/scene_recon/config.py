@@ -180,8 +180,8 @@ class EvaluationSettings:
     """Scenes whose first rendered view is always saved, for side-by-side comparison of runs."""
 
     metric_batch_size: int
-    """Rendered views each metric scores at once, in evaluation and validation. It changes no
-    score; lower it if scoring runs out of GPU memory."""
+    """Rendered views each metric scores at once, in evaluation and validation. It changes the
+    scores by rounding only; lower it if scoring runs out of GPU memory."""
 
 
 @dataclass(frozen=True)

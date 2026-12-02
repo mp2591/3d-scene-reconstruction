@@ -40,9 +40,10 @@ train, with every run's curves so far.
 
 Two optional keys keep a suite what its file says it is:
 
-* ``fixed_settings: [training.first_phase_steps, ...]``: settings that
-  ``--set`` may not change. A run whose value after ``--set`` differs from
-  the one its files give is refused, and nothing starts.
+* ``free_settings: [training.num_steps, ...]``: the only settings ``--set``
+  may change. A run whose other settings differ after ``--set`` from what
+  its files give is refused, and nothing starts. Without the key, ``--set``
+  may change any setting.
 * ``train_past_first_phase: true``: every run must train more steps than its
   first phase lasts (``training.num_steps`` above
   ``training.first_phase_steps``), so that it also trains on whole images.
@@ -88,7 +89,7 @@ import torch
 import yaml
 
 from scene_recon.checkpoints import read_progress
-from scene_recon.config import Config, apply_override, merge_configs, parse_config, resolve_bases
+from scene_recon.config import Config, apply_override, flatten_settings, merge_configs, parse_config, resolve_bases
 from scene_recon.fairness import check_identical_measurement
 from scene_recon.provenance import evaluation_status, profile_status
 from scene_recon.registry import ConfigError
@@ -99,7 +100,7 @@ from scene_recon.stages import STAGES, check_run_can_start, run_evaluation, run_
 logger = logging.getLogger(__name__)
 
 _SUITE_KEYS = {"suite_name", "stages", "common", "runs"}
-_OPTIONAL_SUITE_KEYS = {"seeds", "parallel_runs", "report_every_minutes", "fixed_settings", "train_past_first_phase"}
+_OPTIONAL_SUITE_KEYS = {"seeds", "parallel_runs", "report_every_minutes", "free_settings", "train_past_first_phase"}
 # Letters, digits and _ . + -, but not "." or ".." alone, which are not directory names of their own.
 _VALID_NAME = re.compile(r"^(?!\.+$)[A-Za-z0-9_.+-]+$")
 
@@ -164,7 +165,7 @@ def load_suite(path: str | Path, overrides: Sequence[str] = ()) -> Suite:
     seeds = _checked_seeds(content.get("seeds"))
     parallel_runs = _checked_parallel_runs(content.get("parallel_runs", 1))
     report_every_minutes = _checked_report_every_minutes(content.get("report_every_minutes"))
-    fixed_settings = _checked_fixed_settings(content.get("fixed_settings", []))
+    free_settings = _checked_free_settings(content.get("free_settings"))
     train_past_first_phase = _checked_train_past_first_phase(content.get("train_past_first_phase", False))
     runs = content["runs"]
     if not isinstance(runs, Mapping) or not runs:
@@ -178,11 +179,14 @@ def load_suite(path: str | Path, overrides: Sequence[str] = ()) -> Suite:
     for run_name, fragment in runs.items():
         try:
             run_name = _checked_run_name(run_name)
-            raw = merge_configs(common, resolve_bases(fragment or {}, relative_to=path.parent))
+            # A copy: merge_configs shares the sections a run does not change with 'common', and
+            # --set must not change them for the runs after this one.
+            raw = copy.deepcopy(merge_configs(common, resolve_bases(fragment or {}, relative_to=path.parent)))
             from_files = copy.deepcopy(raw)
             for override in overrides:
                 apply_override(raw, override)
-            _check_fixed_settings(fixed_settings, from_files, raw)
+            if free_settings is not None:
+                _check_only_free_settings_changed(free_settings, from_files, raw)
             raw_configs[run_name] = raw
         except ConfigError as error:
             problems[run_name] = str(error)
@@ -550,11 +554,13 @@ def _checked_parallel_runs(parallel_runs: Any) -> int:
     return parallel_runs
 
 
-def _checked_fixed_settings(settings: Any) -> list[str]:
-    """The settings ``--set`` may not change: a list of dotted names such as ``training.first_phase_steps``."""
+def _checked_free_settings(settings: Any) -> list[str] | None:
+    """The only settings ``--set`` may change, as dotted names such as ``training.num_steps``; ``None``: any."""
+    if settings is None:
+        return None
     valid = isinstance(settings, list) and all(isinstance(name, str) and name.strip() for name in settings)
     if not valid:
-        raise ConfigError(f"'fixed_settings' must be a list of dotted setting names, got {settings!r}.")
+        raise ConfigError(f"'free_settings' must be a list of dotted setting names, got {settings!r}.")
     return settings
 
 
@@ -565,35 +571,44 @@ def _checked_train_past_first_phase(value: Any) -> bool:
 
 
 _MISSING = object()
-"""What ``_setting_value`` returns for a setting the config does not have."""
+"""Stands for a setting that a config does not have."""
 
 
-def _setting_value(raw: Mapping[str, Any], dotted_name: str) -> Any:
-    """The value of a dotted setting such as ``training.num_steps`` in a raw config, or ``_MISSING``."""
-    value: Any = raw
-    for key in dotted_name.split("."):
-        if not isinstance(value, Mapping) or key not in value:
-            return _MISSING
-        value = value[key]
-    return value
-
-
-def _check_fixed_settings(fixed_settings: list[str], from_files: Mapping[str, Any], raw: Mapping[str, Any]) -> None:
-    """Refuse a ``--set`` that changes one of the suite's fixed settings.
+def _check_only_free_settings_changed(
+    free_settings: list[str], from_files: Mapping[str, Any], raw: Mapping[str, Any]
+) -> None:
+    """Refuse a ``--set`` that changes, adds or removes a setting the suite does not list as free.
 
     ``from_files`` is the run's config as its files give it, ``raw`` the same
-    after ``--set``.
+    after ``--set``. A free name also frees everything inside it, so
+    ``profiling`` would free every profiling setting.
     """
-    for name in fixed_settings:
-        before = _setting_value(from_files, name)
-        if before is _MISSING:
-            raise ConfigError(f"'fixed_settings' lists {name}, which is not a setting of this run.")
-        after = _setting_value(raw, name)
-        if after != before:
-            raise ConfigError(
-                f"--set may not change {name} in this suite (it is in 'fixed_settings'): the suite file gives "
-                f"{before!r}, --set made it {'nothing' if after is _MISSING else repr(after)}."
-            )
+    before, after = flatten_settings(from_files), flatten_settings(raw)
+    for name in free_settings:
+        if not any(setting == name or setting.startswith(f"{name}.") for setting in before):
+            raise ConfigError(f"'free_settings' lists {name}, which is not a setting of this run.")
+
+    def is_free(setting: str) -> bool:
+        return any(setting == name or setting.startswith(f"{name}.") for name in free_settings)
+
+    changed = sorted(
+        setting
+        for setting in before.keys() | after.keys()
+        if before.get(setting, _MISSING) != after.get(setting, _MISSING) and not is_free(setting)
+    )
+    if changed:
+        described = ", ".join(
+            f"{setting} ({_described(before.get(setting, _MISSING))} -> {_described(after.get(setting, _MISSING))})"
+            for setting in changed
+        )
+        raise ConfigError(
+            f"--set may change only {', '.join(free_settings)} in this suite ('free_settings'), but it changed "
+            f"{described}."
+        )
+
+
+def _described(value: Any) -> str:
+    return "nothing" if value is _MISSING else repr(value)
 
 
 def _check_trains_past_first_phase(config: Config) -> None:

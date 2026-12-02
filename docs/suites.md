@@ -46,7 +46,7 @@ The file has four required keys and five optional keys:
 | `seeds`      | Optional. Repeat every run once per seed, e.g. `[0, 1, 2]`; see [Several seeds](#several-seeds). |
 | `parallel_runs` | Optional. How many runs train and are scored at the same time, e.g. `3`. Without it, one after another. |
 | `report_every_minutes` | Optional. While runs train in parallel, also rewrite the report this often, e.g. `30`, with every run's curves so far. Without it, the report is rewritten after each run. |
-| `fixed_settings` | Optional. Settings that `--set` may not change, e.g. `[training.first_phase_steps, evaluation.num_scenes]`. A run whose value after `--set` differs from its files' is refused, and nothing starts. |
+| `free_settings` | Optional. The only settings `--set` may change, e.g. `[experiment.output_dir, training.num_steps]`; a section name frees every setting in it. A run whose other settings differ after `--set` from its files' is refused, and nothing starts. Without the key, `--set` may change anything. |
 | `train_past_first_phase` | Optional. `true`: every run must train more steps than its first phase lasts (`training.num_steps` above `training.first_phase_steps`), so that it also trains on whole images. |
 
 `common` and each run are ordinary config fragments, written exactly like the
@@ -306,18 +306,20 @@ before committing GPU days to it:
 scene-recon run-suite --config configs/suites/my_suite.yaml --set training.num_steps=200 training.validate_every=100 evaluation.num_scenes=5 experiment.output_dir=runs/trial
 ```
 
-A suite with `fixed_settings` or `train_past_first_phase` refuses such a
+Without `experiment.output_dir`, such a trial writes into the same directory
+as the real suite would. Delete `runs/<suite_name>/` afterwards, or the real
+run will resume from the trial's checkpoints.
+
+A suite with `free_settings` or `train_past_first_phase` refuses such a
 `--set`, so its trial needs a suite file of its own. The proposal's
 comparison has one, the same four runs for 50 steps, each scoring one test
-car:
+car. Its suite name differs, so it writes into
+`runs/trial/proposal_comparison_trial/`, never into the comparison's folder,
+and can be deleted afterwards:
 
 ```bash
 scene-recon run-suite --config configs/suites/proposal_comparison_trial.yaml --set experiment.output_dir=runs/trial
 ```
-
-Without `experiment.output_dir`, the trial writes into the same directory as
-the real suite would. Delete `runs/<suite_name>/` afterwards, or the real run
-will resume from the trial's checkpoints.
 
 Checkpoints are large (several hundred MB, rewritten every
 `training.checkpoint_every` steps). If the repository sits in a synced

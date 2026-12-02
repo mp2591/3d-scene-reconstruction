@@ -121,7 +121,6 @@ class Evaluator:
         """
         num_scenes = len(scenes) if num_scenes is None else min(num_scenes, len(scenes))
         source_view_indices = list(source_view_indices)
-        num_source_views = len(source_view_indices)
 
         was_training = self.model.training
         self.model.eval()
@@ -129,43 +128,12 @@ class Evaluator:
         per_scene: dict[str, dict[str, float]] = {}
         previews: list[ScenePreview] = []
         for scene_index in range(num_scenes):
-            target_view_indices = choose_target_views(
-                scenes.num_views(scene_index), source_view_indices, num_target_views
+            scene_id, scores, preview = self._evaluate_scene(
+                scenes, scene_index, source_view_indices, num_target_views, scene_index < num_preview_scenes, image_dir
             )
-            views = scenes.load_scene(scene_index, source_view_indices + target_view_indices).to(self.device)
-            source_views = views.select_views(range(num_source_views))
-            target_views = views.select_views(range(num_source_views, views.num_views))
-
-            scene_encoding = self.model.encode_scene(source_views)
-            # The sample positions along the rays are random, as in pixelNeRF's
-            # evaluation, drawn from numbers fixed by the seed, the scene and
-            # the source views: the scores can be reproduced, and a scene
-            # scores the same however many scenes are evaluated.
-            generator = derived_generator(self.seed, "evaluation", scene_index, *source_view_indices)
-            rendered, _ = self.renderer.render_images(self.model, scene_encoding, target_views, generator)
-
-            # A single scene was loaded, so the batch dimension is dropped.
-            # Scored as pixelNeRF scores it: its renders are saved as 8-bit
-            # images, each value rounded down to a whole step of 1/255, and
-            # read back.
-            prediction = torch.floor(rendered[0].clamp(0.0, 1.0) * 255.0) / 255.0
-            ground_truth = target_views.images[0]
-            scene_id = views.scene_ids[0]
-
-            per_scene[scene_id] = self._score(prediction, ground_truth)
-            if scene_index < num_preview_scenes:
-                previews.append(
-                    ScenePreview(
-                        scene_id=scene_id,
-                        target_view=target_view_indices[0],
-                        source_images=source_views.images[0].cpu(),
-                        prediction=prediction[0].cpu(),
-                        truth=ground_truth[0].cpu(),
-                    )
-                )
-            if image_dir is not None:
-                for image, view_index in zip(prediction, target_view_indices):
-                    save_image(image, image_dir / scene_id / f"{view_index:06d}.png")
+            per_scene[scene_id] = scores
+            if preview is not None:
+                previews.append(preview)
             if (scene_index + 1) % _LOG_PROGRESS_EVERY_NUM_SCENES == 0:
                 logger.info("Evaluated %d / %d scenes", scene_index + 1, num_scenes)
 
@@ -176,6 +144,58 @@ class Evaluator:
             for name in self.metrics
         }
         return EvaluationResult(mean=mean, per_scene=per_scene, previews=previews)
+
+    def _evaluate_scene(
+        self,
+        scenes: SceneDataset,
+        scene_index: int,
+        source_view_indices: list[int],
+        num_target_views: int | None,
+        keep_preview: bool,
+        image_dir: Path | None,
+    ) -> tuple[str, dict[str, float], ScenePreview | None]:
+        """Render and score one scene: its ID, its scores and, if ``keep_preview``, its preview.
+
+        A method of its own so that the scene's images and renders are freed
+        when it returns, before the next scene is rendered: every scene then
+        needs the same GPU memory as the first.
+        """
+        num_source_views = len(source_view_indices)
+        target_view_indices = choose_target_views(scenes.num_views(scene_index), source_view_indices, num_target_views)
+        views = scenes.load_scene(scene_index, source_view_indices + target_view_indices).to(self.device)
+        source_views = views.select_views(range(num_source_views))
+        target_views = views.select_views(range(num_source_views, views.num_views))
+
+        scene_encoding = self.model.encode_scene(source_views)
+        # The sample positions along the rays are random, as in pixelNeRF's
+        # evaluation, drawn from numbers fixed by the seed, the scene and
+        # the source views: the scores can be reproduced, and a scene
+        # scores the same however many scenes are evaluated.
+        generator = derived_generator(self.seed, "evaluation", scene_index, *source_view_indices)
+        rendered, _ = self.renderer.render_images(self.model, scene_encoding, target_views, generator)
+
+        # A single scene was loaded, so the batch dimension is dropped.
+        # Scored as pixelNeRF scores it: its renders are saved as 8-bit
+        # images, each value rounded down to a whole step of 1/255, and
+        # read back.
+        prediction = torch.floor(rendered[0].clamp(0.0, 1.0) * 255.0) / 255.0
+        ground_truth = target_views.images[0]
+        scene_id = views.scene_ids[0]
+
+        scores = self._score(prediction, ground_truth)
+        preview = None
+        if keep_preview:
+            preview = ScenePreview(
+                scene_id=scene_id,
+                target_view=target_view_indices[0],
+                source_images=source_views.images[0].cpu(),
+                prediction=prediction[0].cpu(),
+                truth=ground_truth[0].cpu(),
+            )
+        if image_dir is not None:
+            for image, view_index in zip(prediction, target_view_indices):
+                save_image(image, image_dir / scene_id / f"{view_index:06d}.png")
+        return scene_id, scores, preview
 
     def _score(self, prediction: Tensor, ground_truth: Tensor) -> dict[str, float]:
         """Each metric averaged over the views of one scene, given as (N, 3, H, W) images.

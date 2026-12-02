@@ -843,35 +843,47 @@ def _with_suite_keys(path: Path, **keys) -> Path:
     return path
 
 
-def test_set_cannot_change_a_fixed_setting(tmp_path: Path):
-    path = _with_suite_keys(
-        _write_suite(tmp_path, TWO_RUNS), fixed_settings=["training.first_phase_steps", "evaluation.num_target_views"]
-    )
+def test_set_may_change_only_the_free_settings(tmp_path: Path):
+    path = _with_suite_keys(_write_suite(tmp_path, TWO_RUNS), free_settings=["training.num_steps", "profiling"])
 
-    with pytest.raises(ConfigError, match="training.first_phase_steps.*fixed_settings"):
+    with pytest.raises(ConfigError, match="training.first_phase_steps \\(0 -> 1\\)"):
         load_suite(path, overrides=["training.first_phase_steps=1"])
-    with pytest.raises(ConfigError, match="evaluation.num_target_views"):
-        load_suite(path, overrides=["evaluation.num_target_views=null"])
-    # Replacing the whole section changes the setting too.
-    with pytest.raises(ConfigError, match="training.first_phase_steps"):
+    # Settings that change what is trained without naming it, and settings --set would add.
+    with pytest.raises(ConfigError, match="renderer.background_color"):
+        load_suite(path, overrides=["renderer.background_color=[0.0, 0.0, 0.0]"])
+    with pytest.raises(ConfigError, match="optimization.group_overrides"):
+        load_suite(path, overrides=["optimization.group_overrides.decoder.learning_rate=1.0e-5"])
+    # Replacing a whole section removes the settings it does not repeat.
+    with pytest.raises(ConfigError, match="training.batch_size \\(2 -> nothing\\)"):
         load_suite(path, overrides=["training={num_steps: 4}"])
-    # Other settings, and the fixed ones at the value the files give, are free.
-    suite = load_suite(path, overrides=["training.num_steps=6", "training.first_phase_steps=0"])
+    # A free setting, everything inside a free section, and others at the value the files give, are accepted.
+    suite = load_suite(
+        path, overrides=["training.num_steps=6", "profiling.num_frames=2", "training.first_phase_steps=0"]
+    )
     assert {config.training.num_steps for config in suite.runs.values()} == {6}
+    assert {config.profiling.num_frames for config in suite.runs.values()} == {2}
 
 
-def test_a_fixed_setting_must_exist(tmp_path: Path):
-    path = _with_suite_keys(_write_suite(tmp_path, TWO_RUNS), fixed_settings=["training.first_fase_steps"])
+def test_set_is_checked_for_every_run(tmp_path: Path):
+    """An override of one run never changes what the files give the next (they share 'common')."""
+    path = _with_suite_keys(_write_suite(tmp_path, TWO_RUNS), free_settings=["training.num_steps"])
 
-    with pytest.raises(ConfigError, match="training.first_fase_steps, which is not a setting"):
+    with pytest.raises(ConfigError, match="2 run\\(s\\)"):
+        load_suite(path, overrides=["training.first_phase_steps=1"])
+
+
+def test_a_free_setting_must_exist(tmp_path: Path):
+    path = _with_suite_keys(_write_suite(tmp_path, TWO_RUNS), free_settings=["training.num_stepz"])
+
+    with pytest.raises(ConfigError, match="training.num_stepz, which is not a setting"):
         load_suite(path)
 
 
 @pytest.mark.parametrize(
     ("keys", "message"),
     [
-        ({"fixed_settings": "training.num_steps"}, "fixed_settings"),
-        ({"fixed_settings": [3]}, "fixed_settings"),
+        ({"free_settings": "training.num_steps"}, "free_settings"),
+        ({"free_settings": [3]}, "free_settings"),
         ({"train_past_first_phase": "yes"}, "train_past_first_phase"),
     ],
 )
@@ -902,6 +914,11 @@ def test_a_suite_can_require_training_past_the_first_phase(tmp_path: Path):
         ["evaluation.num_scenes=5"],  # fewer test cars
         ["evaluation.num_target_views=25"],  # fewer views of each
         ["evaluation.source_view_sets=[[64]]"],
+        # Settings that change the protocol without naming it.
+        ["renderer.background_color=[0.0, 0.0, 0.0]"],  # the box around the car would be the whole image
+        ["optimization.group_overrides.encoder.learning_rate=1.0e-5"],  # an encoder learning rate of its own
+        ["data.test={name: synthetic_spheres, num_scenes: 1, num_views: 105, image_size: 128, seed: 0}"],
+        ["data.test.split_dir=data/srn_cars/cars_val"],
     ],
 )
 def test_the_proposal_comparison_refuses_another_protocol(overrides: list[str]):
@@ -917,6 +934,7 @@ def test_the_proposal_comparison_refuses_another_protocol(overrides: list[str]):
         ["training.num_steps=350000", "optimization.decay_steps=350000"],  # another budget, past the first phase
         ["training.num_steps=450000", "optimization.decay_steps=400000"],  # time to spare: train further
         ["evaluation.metric_batch_size=10"],  # less memory while scoring
+        ["training.num_workers=4"],  # fewer loading processes
     ],
 )
 def test_the_proposal_comparison_accepts_what_the_guides_ask_for(overrides: list[str]):
@@ -946,7 +964,9 @@ def test_the_trial_is_the_comparison_with_a_few_steps():
         assert set(real) == set(short)
         assert {name for name in real if real[name] != short[name]} <= allowed, key
         training = trial.runs[key].training
-        assert 0 < training.first_phase_steps < training.num_steps  # both phases are tried
+        # 50 steps, the first 25 in the first phase, so both phases are tried; a validation and a checkpoint.
+        assert (training.num_steps, training.first_phase_steps) == (50, 25)
+        assert (training.validate_every, training.checkpoint_every) == (50, 50)
         # One whole test car: every view that is not a source view, as the comparison scores each car.
         evaluation = trial.runs[key].evaluation
         assert (evaluation.num_scenes, evaluation.num_target_views) == (1, None)

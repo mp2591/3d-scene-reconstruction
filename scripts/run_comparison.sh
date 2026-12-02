@@ -364,19 +364,27 @@ fi
 estimate="$output/time_estimate.txt"
 estimates_json="$output/time_estimate.json"   # the same estimates, for choosing the budget
 estimate_made_for="$output/time_estimate_made_for.json"
-estimated_budgets="$output/time_estimate_budgets"   # the budgets it has, one per line
-missing_budgets=$(comm -13 <(tr -d '\r' 2> /dev/null < "$estimated_budgets" | sort -u) \
-                           <(printf '%s\n' "$budgets" | sort -u))
-if ! made_for_this "$estimate_made_for" || [ ! -e "$estimate" ] || [ ! -e "$estimates_json" ] \
-        || [ -n "$missing_budgets" ]; then
+# The budgets of $budgets that the estimate lacks (all of them if it cannot be read).
+# shellcheck disable=SC2086  # $budgets is a list of numbers
+missing_budgets=$(python - "$estimates_json" $budgets <<'EOF' | tr -d '\r'
+import json
+import sys
+
+try:
+    estimated = {entry["steps"] for entry in json.loads(open(sys.argv[1], encoding="utf-8").read())}
+except (OSError, ValueError, KeyError, TypeError):
+    estimated = set()
+print(" ".join(steps for steps in sys.argv[2:] if int(steps) not in estimated))
+EOF
+)
+if ! made_for_this "$estimate_made_for" || [ ! -e "$estimate" ] || [ -n "$missing_budgets" ]; then
     log "Step 1: timing every run on this machine, to estimate how long the rest takes"
-    rm -f "$estimate" "$estimates_json" "$estimate_made_for" "$estimated_budgets"   # made for something else
+    rm -f "$estimate" "$estimates_json" "$estimate_made_for"   # made for something else
     # shellcheck disable=SC2086  # $budgets is a list of numbers
     if scene-recon estimate-time --config "$comparison" --steps $budgets --json "$estimates_json.partial" \
             --set "${settings[@]}" "${budget[@]}" > "$estimate.partial"; then
         mv "$estimates_json.partial" "$estimates_json"
         mv "$estimate.partial" "$estimate"
-        printf '%s\n' "$budgets" > "$estimated_budgets"
         printf '%s\n' "$made_for" > "$estimate_made_for"
     elif [ -n "$choose_budget" ]; then
         echo "The time estimate failed (see above), so no budget can be chosen for $asked." >&2
@@ -441,7 +449,6 @@ scene-recon run-suite --config "$comparison" --set "${comparison_settings[@]}"
 
 log "Finished. Report: $output/proposal_comparison/summary.md"
 if [ "$steps" != "$suite_steps" ]; then
-    echo "The runs trained $steps steps, not the $suite_steps of $comparison. To record the budget in the"
-    echo "repository, add to the common block of $comparison: training.num_steps $steps and"
-    echo "optimization.decay_steps $steps."
+    echo "The runs trained $steps steps, not the $suite_steps of $comparison. The budget is kept in"
+    echo "$budget_file and in each run's config.yaml; leave $comparison as it is."
 fi

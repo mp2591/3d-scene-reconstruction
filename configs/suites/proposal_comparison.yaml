@@ -35,8 +35,8 @@
 # seed, the training data and batch settings, the loss, the optimiser, every
 # learning rate and its schedule, the renderer's sample counts and the model.
 # Changing one means training the run again under a new name. Free to change
-# later: training.num_steps, validation, profiling, and the evaluation
-# settings that fixed_settings (below) does not list.
+# later in the YAML files: training.num_steps, evaluation, validation and
+# profiling. --set may change only the free_settings below.
 #
 # By hand, each command on one line:
 #
@@ -48,23 +48,18 @@
 
 suite_name: proposal_comparison
 stages: [train, evaluate, profile]
-# What makes this pixelNeRF's training and benchmark. --set on the command
-# line may not change these settings, and every run must train more steps
-# than the first phase lasts, so that it also trains on whole images.
-# Otherwise nothing starts. The values are in configs/base.yaml.
-fixed_settings:
-  - training.batch_size
-  - training.rays_per_scene
-  - training.views_per_scene
-  - training.num_source_views
-  - training.first_phase_steps              # whole images from step 300,000 on
-  - training.first_phase_num_source_views
-  - training.first_phase_rays_in_object_box
-  - optimization.learning_rate
-  - evaluation.source_view_sets
-  - evaluation.metrics
-  - evaluation.num_scenes                   # the first 50 test cars
-  - evaluation.num_target_views             # every view that is not a source view
+# The only settings --set on the command line may change. Everything else,
+# pixelNeRF's training (whole images from step 300,000 on) and benchmark
+# (every view of the first 50 test cars) among it, stays as the YAML files
+# say. And every run must train more steps than the first phase lasts, so
+# that it also trains on whole images. Otherwise nothing starts.
+free_settings:
+  - experiment.output_dir                   # where the results go
+  - experiment.device                       # the GPU
+  - training.num_steps                      # another step budget (more than 300,000) ...
+  - optimization.decay_steps                # ... and the learning rate's fall over it
+  - training.num_workers                    # loading processes; never change what is trained
+  - evaluation.metric_batch_size            # memory while scoring
 train_past_first_phase: true
 # One seed for now. Listing it keeps every run in <run>/seed_0/, so that more
 # seeds ([0, 1, 2]) can be added later without moving or retraining seed 0.
