@@ -313,10 +313,10 @@ into the same directory as the real suite would,
 files give. Delete that directory afterwards, or the real run will resume
 from the trial's checkpoints.
 
-A suite with `free_settings` refuses a `--set` of any setting it does not
-list, and one with `train_past_first_phase` refuses fewer steps than its
-first phase, so a short trial of such a suite usually needs a suite file of
-its own. The proposal's
+In a suite with `free_settings`, `--set` may change only the settings it
+lists; with `train_past_first_phase`, every run's budget must be larger
+than its first phase. A short trial of such a suite usually needs a suite
+file of its own. The proposal's
 comparison has one, the same four runs for 50 steps, each scoring one test
 car. Its suite name differs, so it writes into
 `runs/trial/proposal_comparison_trial/`, never into the comparison's folder,

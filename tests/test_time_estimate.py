@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -153,6 +154,25 @@ def test_estimates_are_saved_and_read_back(tmp_path: Path):
     save_estimates(estimates, tmp_path / "estimates.json")
 
     assert load_estimates(tmp_path / "estimates.json") == estimates
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"steps": 400000, "first_scores": None, "all_scores": 30.0},
+        {"steps": 400000, "first_scores": float("nan"), "all_scores": 30.0},
+        {"steps": 400000, "first_scores": -1.0, "all_scores": 30.0},
+        {"steps": 0, "first_scores": 1.0, "all_scores": 30.0},
+        {"steps": "400000", "first_scores": 1.0, "all_scores": 30.0},
+    ],
+)
+def test_an_unusable_estimate_is_refused(tmp_path: Path, entry: dict):
+    """scripts/run_comparison.sh makes the estimate again when it cannot read it."""
+    path = tmp_path / "estimates.json"
+    path.write_text(json.dumps([entry]), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="cannot be used"):
+        load_estimates(path)
 
 
 def test_saving_time_counts_every_checkpoint_save(tmp_path: Path):

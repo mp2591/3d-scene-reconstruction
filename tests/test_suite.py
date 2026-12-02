@@ -962,13 +962,15 @@ def test_the_proposal_comparison_refuses_another_protocol(overrides: list[str]):
 def test_the_proposal_comparison_accepts_what_the_guides_ask_for(overrides: list[str]):
     suite = load_suite(CONFIG_DIR / "suites" / "proposal_comparison.yaml", overrides=overrides)
 
+    requested = dict(override.split("=", 1) for override in overrides)
+    if "experiment.output_dir" in requested:  # the suite writes into a folder of its own inside it
+        assert suite.directory == Path(requested.pop("experiment.output_dir")) / "proposal_comparison"
     for config in suite.runs.values():
         assert config.training.first_phase_steps == 300_000
-        settings = flatten_settings(config.raw)
-        for override in overrides:
-            name, value = override.split("=", 1)
-            if name != "experiment.output_dir":  # the suite writes into a folder of its own inside it
-                assert settings[name] == yaml.safe_load(value), name
+        for name, value in requested.items():
+            # The parsed setting, as training, scoring and the device choice read it.
+            section, setting = name.split(".")
+            assert getattr(getattr(config, section), setting) == yaml.safe_load(value), name
 
 
 def test_the_trial_is_the_comparison_with_a_few_steps():

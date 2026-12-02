@@ -33,6 +33,7 @@ from __future__ import annotations
 import gc
 import json
 import logging
+import math
 import multiprocessing
 import multiprocessing.connection
 import multiprocessing.synchronize
@@ -105,8 +106,23 @@ def save_estimates(estimates: Sequence[Estimate], path: Path) -> None:
 
 
 def load_estimates(path: Path) -> list[Estimate]:
-    """The estimates that ``save_estimates`` wrote."""
-    return [Estimate(**estimate) for estimate in json.loads(path.read_text(encoding="utf-8"))]
+    """The estimates that ``save_estimates`` wrote.
+
+    Raises:
+        ValueError: If the file does not hold such estimates: each a whole
+            number of steps above 0 and two finite hours of 0 or more.
+    """
+    estimates = [Estimate(**estimate) for estimate in json.loads(path.read_text(encoding="utf-8"))]
+    for estimate in estimates:
+        steps_valid = isinstance(estimate.steps, int) and not isinstance(estimate.steps, bool) and estimate.steps > 0
+        hours = (estimate.first_scores, estimate.all_scores)
+        hours_valid = all(
+            isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+            for value in hours
+        )
+        if not (steps_valid and hours_valid):
+            raise ValueError(f"{path} holds an estimate that cannot be used: {estimate}.")
+    return estimates
 
 
 # ---------------------------------------------------------------- measuring
