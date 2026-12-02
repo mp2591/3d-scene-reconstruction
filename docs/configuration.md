@@ -71,6 +71,11 @@ Keys are dotted paths. Values are parsed as YAML, so numbers, booleans, lists
 `--set` may be given more than once; every one counts, and when two set the
 same key, the later one wins.
 
+`scene-recon run-suite` applies `--set` to every run of the suite. A suite
+file may list the only settings `--set` is allowed to change
+(`free_settings`, see [suites.md](suites.md)); any other change is refused
+before a run starts. `configs/suites/proposal_comparison.yaml` does this.
+
 ## Several runs in one file
 
 A suite file combines a shared config fragment with one fragment per run, and
