@@ -10,8 +10,8 @@ model. We pair two encoders that were pretrained without labels, ConvNeXt V2-T
 (FCMAE) and Hiera-T (MAE), with two decoders, pixelNeRF's MLP and a Hiera-style
 transformer decoder. All four models are trained with the same recipe on
 ShapeNet-SRN Cars and compared on image quality, training time and rendering
-speed. Our report, `final_report.pdf` (submitted separately), describes the
-method and the results.
+speed. Our report, `final_report.pdf` (in the submission zip next to this
+folder), describes the method and the results.
 
 ## Team
 
