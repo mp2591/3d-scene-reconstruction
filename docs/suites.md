@@ -301,7 +301,7 @@ interval excludes zero *and* it is larger than the spread between seeds.
 ## Trying a suite quickly
 
 `--set` changes every run, which makes a short trial of the whole suite easy
-before committing GPU days to it:
+before committing GPU days to it (`my_suite.yaml` stands for your suite file):
 
 ```bash
 scene-recon run-suite --config configs/suites/my_suite.yaml --set training.num_steps=200 training.validate_every=100 evaluation.num_scenes=5 experiment.output_dir=runs/trial

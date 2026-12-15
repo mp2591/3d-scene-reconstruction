@@ -103,7 +103,7 @@ def check_shared_memory(
         return
     remedy = (
         "Give the machine more shared memory (Run:ai: --large-shm, or 'Increase shared memory size' in the "
-        "workload's settings; Docker: --shm-size=1g), or lower training.num_workers in configs/base.yaml, which "
+        "workload's settings; Docker: --shm-size=2g), or lower training.num_workers in configs/base.yaml, which "
         "does not change what is trained: 0 loads every batch in the training process, more slowly."
     )
     if not folder.is_dir():

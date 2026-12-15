@@ -9,13 +9,13 @@ there, decode them into color and density):
   uses Hiera-style transformer blocks along each ray instead of its MLP
   blocks.
 
-With ConvNeXt V2-T as the other encoder and pixelNeRF's MLP as the other
+With ConvNeXt V2-T as the other encoder and a pixelNeRF-style MLP as the other
 decoder, the comparison trains the four combinations:
 
 | Model config | Encoder | Decoder |
 |---|---|---|
-| `configs/models/convnextv2_mlp.yaml` | ConvNeXt V2-T | pixelNeRF's MLP (`pixelnerf_mlp`) |
-| `configs/models/hiera_mlp.yaml` | Hiera-T | pixelNeRF's MLP |
+| `configs/models/convnextv2_mlp.yaml` | ConvNeXt V2-T | pixelNeRF-style MLP (`pixelnerf_mlp`) |
+| `configs/models/hiera_mlp.yaml` | Hiera-T | pixelNeRF-style MLP |
 | `configs/models/convnextv2_transformer.yaml` | ConvNeXt V2-T | Hiera transformer (`hiera_transformer`) |
 | `configs/models/hiera_transformer.yaml` | Hiera-T | Hiera transformer |
 

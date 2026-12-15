@@ -7,11 +7,11 @@ new viewpoints, without training a new model for each object.
 
 We test whether newer image encoders and decoders improve a pixelNeRF-style
 model. We pair two encoders that were pretrained without labels, ConvNeXt V2-T
-(FCMAE) and Hiera-T (MAE), with two decoders, pixelNeRF's MLP and a Hiera-style
-transformer decoder. All four models are trained with the same recipe on
-ShapeNet-SRN Cars and compared on image quality, training time and rendering
-speed. Our report, `final_report.pdf` (in the submission zip next to this
-folder), describes the method and the results.
+(FCMAE) and Hiera-T (MAE), with two decoders, a simplified version of
+pixelNeRF's MLP and a Hiera-style transformer decoder. All four models are
+trained with the same recipe on ShapeNet-SRN Cars and compared on image
+quality, training time and rendering speed. Our report, `final_report.pdf` (in
+the submission zip next to this folder), describes the method and the results.
 
 ## Team
 
@@ -44,8 +44,9 @@ numbers from their papers.
 
 ## Setup
 
-You need Python 3.10 or newer. The full experiment needs an NVIDIA GPU; the
-tests and the smoke tests run on a CPU.
+You need Python 3.10 or newer. The full experiment needs an NVIDIA GPU with
+enough memory to train the four models at once; we used a GH200 with 96 GB.
+The tests and the smoke tests run on a CPU.
 
 ```bash
 git clone https://github.com/mp2591/3d-scene-reconstruction.git
@@ -76,8 +77,9 @@ The data files are not part of this repository.
 pixelNeRF (Yu et al., 2021). It has 128 x 128 renders of cars on a white
 background, each with its camera pose and intrinsics. The split has 2,458
 training cars with 50 views each, and 352 validation and 704 test cars with 251
-views each. Download `srn_cars.zip` (2.4 GB) from pixelNeRF's Google Drive
-(file id `19yDsEJjx9zNpOKz9o6AaK-E8ED6taJWU`, the link `setup_linux.sh` uses) and
+views each. Download
+[`srn_cars.zip`](https://drive.google.com/file/d/19yDsEJjx9zNpOKz9o6AaK-E8ED6taJWU/view)
+(2.4 GB, the file `setup_linux.sh` downloads) from pixelNeRF's Google Drive and
 unpack it so that these folders exist:
 
 ```
@@ -173,12 +175,14 @@ pixelNeRF's training on ShapeNet-SRN:
 
 - 400,000 steps, 4 cars per step and 128 rays per car, Adam with a learning
   rate of 1e-4 for all parameters. The learning rate warms up over the first
-  2,000 steps and then decays tenfold over training (pixelNeRF keeps it fixed).
+  2,000 steps and decays exponentially from the start, tenfold over the whole
+  training (pixelNeRF keeps it fixed).
 - Two source views and rays from the car's bounding box for the first 300,000
   steps, then one or two source views and rays from the whole image.
 - 64 coarse and 32 fine samples per ray, between 0.8 and 1.8 from the camera.
   16 of the fine samples are placed around the depth found by the coarse pass.
-- The loss is the mean squared error of the coarse and the fine colors.
+- The loss is the sum of the mean squared errors of the coarse and the fine
+  colors.
 - Random seed 0, so all models see the same cars, views and rays at every step.
 
 ## Outputs and logs
