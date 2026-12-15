@@ -17,9 +17,9 @@ folder), describes the method and the results.
 
 | Member | Role |
 |---|---|
-| Jean Kwon | ConvNeXt V2-T encoder and the pixelNeRF-style MLP decoder (`src/scene_recon/models/pixelnerf/`), GitHub test workflow |
-| Christopher Ormsbee | Hiera-T encoder and the Hiera attention blocks (`src/scene_recon/models/hiera/`) |
-| Mit Patel | Training and evaluation pipeline, transformer decoder, running the experiments on the GPU server |
+| Jean Kwon | ConvNeXt V2-T encoder and the pixelNeRF-style MLP decoder (`src/scene_recon/models/pixelnerf/`, `configs/models/convnextv2_mlp.yaml`); the PyTorch and torchvision install step in the CI workflow |
+| Christopher Ormsbee | Hiera-T encoder, including its fourth stage (`src/scene_recon/models/hiera/encoder.py`); the attention block and the first ray-attention decoder for Hiera, which the transformer decoder builds on; the first Hiera tests (`tests/test_hiera.py`) |
+| Mit Patel | Training and evaluation pipeline (data loading, rays and volume rendering, training, evaluation, profiling, suites and reports), the rest of the tests, the CI workflow, the transformer decoder, the experiment configs, and running the experiments on the GPU server |
 
 ## Results
 
