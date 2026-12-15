@@ -6,9 +6,8 @@ second, `bash scripts/run_comparison.sh runs`, trains every run for
 pixelNeRF's 400,000 steps, scores it and needs no one to step in (see "The
 step budget").
 
-The scripts were written for a GH200 (ARM processor, Hopper GPU) but use
-nothing specific to it. They were tried on a Windows machine with an RTX
-4090, not on a GH200 itself.
+The reported comparison ran on a GH200 (ARM processor, Hopper GPU), but the
+scripts use nothing specific to it.
 
 ## What runs, in order
 
@@ -19,25 +18,22 @@ flowchart LR
     trial --> train["2. comparison<br/>train to the step budget,<br/>score every view of 50 test scenes"]
 ```
 
-| Step | What it does | On an RTX 4090 |
+| Step | What it does | Time |
 |---|---|---|
 | 0 | Checks that PyTorch can use the GPU; prints what the machine gives the runs | seconds |
-| 1 | A 50-step trial of every run with every stage (`configs/suites/proposal_comparison_trial.yaml`), under `runs/trial`: the four runs train together and each scores one whole test car, so that a problem with the machine shows up early; then, once, an estimate of how long the rest takes on this machine (see "The step budget") | 15 min, plus scoring one car per run (not measured) |
+| 1 | A 50-step trial of every run with every stage (`configs/suites/proposal_comparison_trial.yaml`), under `runs/trial`: the four runs train together and each scores one whole test car, so that a problem with the machine shows up early; then, once, an estimate of how long the rest takes on this machine (see "The step budget") | about 15 min on an RTX 4090, plus scoring one car per run |
 | 2 | The comparison: training every run to the step budget, scores on every view that is not a source view of each of the first 50 test scenes, speed | see `runs/time_estimate.txt` |
 
-On an RTX 4090 in full float32 (`experiment.float32_matmul_precision=highest`),
-one run at a time, 400,000 steps per run and pixelNeRF's full benchmark
-(every view of all 704 test scenes) took about 368 hours for three models.
-Scoring takes most of it: the benchmark renders about 350,000 views per
-model, 0.7 to 1.3 s each. So step 2 scores the first 50 test scenes
+Scoring takes much of the time: pixelNeRF's full benchmark (every view of
+all 704 test scenes) renders about 350,000 views per model, at 0.7 to 1.3 s
+each on an RTX 4090. So step 2 scores the first 50 test scenes
 (`evaluation.num_scenes: 50` in `configs/base.yaml`), every view of them
-that is not a source view: about 25,000 views per model, which on an RTX
-4090 alone would take about 7 hours per model.
-The four runs train and are scored at the same time (`parallel_runs: 4`)
-and are timed that way. A GH200 should be faster:
-`float32_matmul_precision: high` in `configs/base.yaml` lets its tensor
-cores compute the matrix products in TensorFloat-32. (On the RTX 4090
-itself, a short test with it rendered 20 to 35% more frames per second.)
+that is not a source view: about 25,000 views per model. The four runs
+train and are scored at the same time (`parallel_runs: 4`) and are timed
+that way. On the GH200, training took about 18 to 24 hours per run, plus a
+few hours of scoring. `float32_matmul_precision: high` in
+`configs/base.yaml` lets the GPU's tensor cores compute matrix products in
+TensorFloat-32.
 
 Each step skips what it has already done. If the machine stops, run the
 same command again and it carries on.
@@ -293,7 +289,7 @@ test cars, stays as the YAML files say. The short trial of step 1 has its own su
 
 `runs` is the output folder, and it must not exist yet: the script refuses
 a folder where an older comparison trained. If it exists, choose another
-name. Check also that nothing of an earlier comparison still runs
+name. Check also that no other comparison still runs
 (`pgrep -af scene-recon` prints nothing, `nvidia-smi` shows no other
 process on the GPU).
 
@@ -320,8 +316,9 @@ done, it stops, and near the end of the log is the line "Finished. Report:
 runs/proposal_comparison/summary.md".
 
 **To stop it** (for example to choose another step budget): `Ctrl-c` in
-tmux. Started with nohup, run `pkill -f run_comparison.sh; pkill -f
-scene-recon` (`Ctrl-c` in `tail -f runs/run_comparison.log` stops only
+tmux. Started with nohup, list the script and its runs with
+`pgrep -af "run_comparison.sh|scene-recon"` and stop them with `kill` and
+their process IDs (`Ctrl-c` in `tail -f runs/run_comparison.log` stops only
 `tail`). Start again once `pgrep -f scene-recon` prints nothing: the script
 refuses to start while another launch, or a training process it started,
 still uses the folder.
@@ -354,9 +351,8 @@ rsync -a --exclude checkpoints <user>@<server>:3d-scene-reconstruction/runs/ gpu
 
 ## If something goes wrong
 
-- **A test fails during setup.** The tests ran on Windows and on Linux
-  with Intel or AMD processors, not on an ARM processor such as the
-  GH200's. If a failure is about this machine rather than the code, the
+- **A test fails during setup.** If a failure is about this machine rather
+  than the code, the
   comparison can still be started: step 1 trains, scores and times every
   run on this machine for a few steps first. The tests are setup's last
   step, so everything else is in place by then.
@@ -395,7 +391,7 @@ rsync -a --exclude checkpoints <user>@<server>:3d-scene-reconstruction/runs/ gpu
   `optimization.decay_steps`. Keep running step 2 by hand with the same
   `--set` from then on: the script refuses runs trained past the folder's
   budget.
-- **A folder trained with the old recipe.** Runs trained before the recipe
-  changed (for example 100,000 steps with 1,024 rays per step) cannot be
-  continued with it: training refuses, as the settings differ. Start in a
-  new output folder.
+- **A folder trained with other settings.** Runs trained with another
+  recipe (for example 100,000 steps with 1,024 rays per step) cannot be
+  continued with this one: training refuses, as the settings differ. Start
+  in a new output folder.

@@ -281,7 +281,7 @@ def test_a_checkpoint_from_older_code_is_refused_everywhere(srn_config: Config, 
 
 @pytest.mark.parametrize("version", [2, 3, 4])
 def test_a_checkpoint_of_a_retired_version_is_refused(smoke_config: Config, version: int):
-    """Versions 2 and 3 (the first object-box rule) trained differently."""
+    """A checkpoint from an older compatibility version is refused before training."""
     from scene_recon.stages import check_run_can_start
 
     assert COMPATIBILITY_VERSION > 4

@@ -1,54 +1,21 @@
-# The main comparison of the project, ready to run. Each run is one
-# encoder-decoder combination: two encoders (ConvNeXt V2-T, Hiera-T) times two
-# decoders (pixelNeRF's MLP, the Hiera transformer decoder). All runs are
-# trained on the same data, at the same time, with the same recipe, and
-# scored the same way (docs/suites.md).
+# The main comparison of the project. Each run is one encoder-decoder
+# combination: two encoders (ConvNeXt V2-T, Hiera-T) times two decoders
+# (pixelNeRF's MLP, the Hiera transformer decoder). All runs are trained on
+# the same data, at the same time, with the same recipe (configs/base.yaml),
+# and scored the same way (docs/suites.md). No model is tuned, and each
+# encoder starts from its published pretrained weights.
 #
-# The recipe is pixelNeRF's for ShapeNet-SRN (configs/base.yaml): 400,000
-# steps of 4 scenes and 128 rays, the learning rate 1e-4 for every part of
-# every model, two source views and rays from the box around the car for the
-# first 300,000 steps, then one or two source views and the whole image. No
-# model is tuned: the runs differ in the model alone, each encoder starting
-# from its published pretrained weights. Scoring follows pixelNeRF's benchmark
-# on the first 50 test scenes: every view of them that is not a source view
-# (evaluation in configs/base.yaml).
-#
-# The baselines (pixelNeRF, TransNeRF) are not trained here: the paper quotes
-# the results their own papers report.
-#
-# Run it with scripts/run_comparison.sh, which does everything in order and
-# can be left alone (docs/running_on_a_gpu_server.md):
-#   1. a short trial of every run (proposal_comparison_trial.yaml), in a
-#      folder of its own, and an estimate of how long the rest takes on the
-#      machine;
-#   2. this file: training, scoring on the first 50 test scenes, speed.
-# scripts/run_comparison.sh can train another step budget (its second
-# argument, more than 300,000); it then replaces training.num_steps and
-# optimization.decay_steps. The first phase always ends at step 300,000.
-#
-# Keep the outputs outside synced folders such as OneDrive, which would upload
-# every checkpoint (several hundred MB, rewritten every 5,000 steps). The trial writes into
-# proposal_comparison_trial/, never into this suite's folder.
-#
-# Fixed once a run has trained: every setting that is not listed in
-# CONTINUATION_SETTINGS in src/scene_recon/provenance.py, for example the
-# seed, the training data and batch settings, the loss, the optimizer, every
-# learning rate and its schedule, the renderer's sample counts and the model.
-# Changing one means training the run again under a new name. A trained run
-# would still accept other values for training.num_steps, evaluation,
-# validation and profiling, but this comparison is these files as they are:
-# edit nothing here on the training machine. --set may change only the
-# free_settings below.
-#
-# By hand, each command on one line (with the environment that
-# scripts/run_comparison.sh sets up; docs/running_on_a_gpu_server.md,
-# "Running step 2 by hand"):
+# scripts/run_comparison.sh runs it after a short trial
+# (proposal_comparison_trial.yaml); see docs/running_on_a_gpu_server.md.
+# By hand, on one line:
 #
 #   scene-recon run-suite --config configs/suites/proposal_comparison.yaml --set experiment.output_dir=runs experiment.device=cuda
 #
-# A quick try of the four runs, in a folder that can be deleted afterwards:
-#
-#   scene-recon run-suite --config configs/suites/proposal_comparison_trial.yaml --set experiment.output_dir=runs/trial experiment.device=cuda
+# Once a run has trained, every setting that is not listed in
+# CONTINUATION_SETTINGS (src/scene_recon/provenance.py) is fixed: the seed,
+# the training data and batch settings, the loss, the optimizer, the learning
+# rates and their schedule, the renderer's sample counts and the model.
+# Changing one means training the run again under a new name.
 
 suite_name: proposal_comparison
 stages: [train, evaluate, profile]

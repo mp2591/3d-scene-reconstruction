@@ -5,7 +5,7 @@
 ```
 SceneDataset ──► batch of scenes, a few random views each        data/
                    │
-                   ├─► pick 1-3 of the views as source views     training.py
+                   ├─► pick 1 or 2 of the views as source views  training.py
                    │
                    └─► sample random pixels from all views,      rendering/rays.py
                        cast a ray through each
@@ -158,8 +158,12 @@ whatever they did not absorb.
 **Loss.** Mean squared error between rendered and true colors, summed over
 the coarse and the fine render.
 
-**Training rays.** Rays are drawn uniformly from all pixels of all loaded
-views of a scene, source views included, as in pixelNeRF.
+**Training rays.** Rays are drawn uniformly from the pixels of all loaded
+views of a scene, source views included, as in pixelNeRF. During the first
+phase (`training.first_phase_steps`, 300,000 steps in the comparison) they
+come only from the box around each view's object, and the model gets two
+source views; after it, rays come from the whole image and the model gets
+one or two views.
 
 ## Adding a dataset
 
@@ -181,9 +185,9 @@ uses, records the class and the number of scenes; the files are not
 hashed, so an edit inside a file is not noticed. Override it if a dataset
 needs more.
 
-Checkpoints written by older code record the SRN data in another format
-(with a hash of the files). Such a checkpoint is not resumed or reused for
-training; the error says so. It can still be evaluated and profiled. To
+A checkpoint whose data fingerprint has other fields than the current one
+(such as a hash of the files) is not resumed or reused for training; the
+error says so. It can still be evaluated and profiled. To
 train further, start a new run.
 
 ## Adding a loss or a metric

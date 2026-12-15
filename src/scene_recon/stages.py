@@ -80,7 +80,7 @@ def run_evaluation(config: Config, checkpoint_path: Path | None = None) -> dict[
     Raises:
         ConfigError: If the checkpoint was trained with other settings than ``config``.
         FileNotFoundError: If a model with trainable parameters has no checkpoint.
-        RuntimeError: If a metric is NaN or infinite. Nothing is written then.
+        RuntimeError: If a metric is NaN or infinite. ``evaluation.json`` is not written then.
     """
     apply_float32_matmul_precision(config)
     files = RunFiles(config.run_dir)
@@ -242,9 +242,10 @@ def check_run_can_start(config: Config, stages: list[str]) -> None:
     """Build and check everything the given stages of a run need, without training.
 
     This checks that the datasets open and have the requested views, that an
-    existing checkpoint matches the settings and the training data, that the
-    loss, metrics and optimizer can be built, and that the model satisfies the
-    contract. Only what the stages use is built.
+    existing checkpoint matches the settings (and, when training is requested,
+    even if already finished, the training data), that the loss, metrics and
+    optimizer can be built, and that the model satisfies the contract. Only
+    what the stages use is built.
 
     Raises:
         Exception: The first problem found, as raised by the failing component.

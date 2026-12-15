@@ -1,10 +1,15 @@
+# ConvNeXt V2-T with the MLP decoder on the procedural spheres, small enough
+# for a CPU. Random encoder weights: this checks that the model trains, not
+# how well.
+#
+#   scene-recon train --config configs/convnextv2_smoke_test.yaml
 base:
   - base.yaml
   - data/synthetic_spheres.yaml
   - models/convnextv2_mlp.yaml
 
 experiment:
-  run_name: convnextv2_smoke_test_v3
+  run_name: convnextv2_smoke_test
 
 # Smaller and faster for a laptop test (these override models/convnextv2_mlp.yaml).
 model:

@@ -1,56 +1,27 @@
 #!/usr/bin/env bash
-# Runs the whole comparison from start to finish, without
-# anyone having to step in (docs/running_on_a_gpu_server.md). Prepare the
-# machine with scripts/setup_linux.sh first, then, inside tmux:
+# Runs the whole comparison from start to finish without anyone having to
+# step in (docs/running_on_a_gpu_server.md). Set up the machine with
+# scripts/setup_linux.sh first, then, inside tmux:
 #
-#   bash scripts/run_comparison.sh runs
+#   bash scripts/run_comparison.sh runs                  # pixelNeRF's 400,000 steps per run
+#   bash scripts/run_comparison.sh runs STEPS_PER_RUN    # another step budget, above 300,000
+#   bash scripts/run_comparison.sh runs HOURSh           # e.g. 20h: the largest budget that fits
 #
-# "runs" is the output folder (relative to the repository, or absolute). Every
-# run trains pixelNeRF's 400,000 steps (configs/suites/proposal_comparison.yaml):
-# the first 300,000 with two source views and rays from the box around the
-# object, the rest with one or two source views and rays from the whole image.
+# "runs" is the output folder. A step budget sets training.num_steps and
+# optimization.decay_steps; the first phase keeps its 300,000 steps. The budget
+# is kept in <output>/steps_per_run and can change only until the first run has
+# saved a checkpoint. With HOURSh, the script times every run first and picks the
+# largest of 325,000, 350,000, ... 400,000 steps whose report is estimated to be
+# ready in time, with a tenth of the time to spare; if none fits, it stops.
 #
-#   bash scripts/run_comparison.sh runs STEPS_PER_RUN
-#
-# STEPS_PER_RUN is another step budget: how many steps each run trains. Two
-# settings follow it: training.num_steps and optimization.decay_steps (the
-# learning rate falls tenfold over the budget). The first phase keeps its
-# 300,000 steps from the YAML files, as pixelNeRF's, so a budget must be larger
-# than that. The learning-rate schedule is fixed once a run has trained, so the
-# budget can change only until the first comparison run has saved a
-# checkpoint. It is kept in <output>/steps_per_run, so that the same command
-# without it carries on with the same budget.
-#
-#   bash scripts/run_comparison.sh runs HOURSh
-#
-# "20h", for example, asks for the report within 20 hours of the first start
-# in this folder: after timing every run on this machine (step 1), the script
-# chooses the step budget itself, the largest of 325,000, 350,000, ... up to
-# 400,000 whose report (training, scoring and speed) is estimated to be ready
-# in time, with a tenth of the time to spare (the estimate leaves out starting
-# the runs and writing their checkpoints). Once chosen, the budget is kept in
-# the folder. If none fits, it stops and says what to do instead.
+# Steps, each skipped once done, so the same command resumes after a crash:
+#   0. Check that the GPU works and print what the machine gives the runs.
+#   1. A short trial of every run (configs/suites/proposal_comparison_trial.yaml)
+#      under <output>/trial, then a time estimate in <output>/time_estimate.txt.
+#   2. The comparison: training, scoring on the first 50 test scenes, speed.
+#      The report is <output>/proposal_comparison/summary.md.
 #
 # Everything the script prints also goes to <output>/run_comparison.log.
-# Every step skips the work it has already done, so after a crash or a
-# reboot the same command carries on where it stopped. The steps:
-#
-#   0. Check that the GPU works (seconds). Every run is told to use the GPU,
-#      so none can fall back to the processor unnoticed. Also prints the GPU
-#      memory, processors and shared memory this machine gives the runs, and
-#      warns if the repository or the output folder is on a container's own disk.
-#   1. A short trial of every run (configs/suites/proposal_comparison_trial.yaml),
-#      under <output>/trial, so that a problem with this machine shows up before
-#      the long run starts: the four runs train together for a few steps and
-#      each scores one whole test car. Then, once, an estimate of how long the
-#      rest takes on this machine for a few budgets (scene-recon estimate-time),
-#      kept in <output>/time_estimate.txt. To change the budget, stop the script
-#      (Ctrl-c) and start it again with another STEPS_PER_RUN before the first
-#      run has saved its first checkpoint.
-#   2. The comparison: training to the end, scores as the evaluation section
-#      of configs/base.yaml says (every view that is not a source view, of
-#      the first 50 test scenes), speed. The report is
-#      <output>/proposal_comparison/summary.md.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -155,10 +126,10 @@ if [ -z "$recorded_steps" ] && [ -n "$checkpoint" ]; then
 from scene_recon.checkpoints import read_checkpoint_config
 print(read_checkpoint_config(Path(sys.argv[1]))["optimization"]["decay_steps"])' "$checkpoint")
 fi
-# A folder where an older comparison (with other runs beside these) trained is not continued:
+# A folder where another comparison (with other runs beside these) trained is not continued:
 # its runs' training times would not compare with the new runs'. It shows in two ways: the
-# checkpoint of a run that is not in this comparison (e.g. hiera_nerf), or trial/passed, which
-# only older versions of this script left (this one keeps its trials in trial/<code>/).
+# checkpoint of a run that is not in this comparison, or a trial/passed file, which marks a
+# trial made outside trial/<code>/ (where this script keeps its trials).
 other_list=$(python -c 'import sys
 from scene_recon.run_files import RunFiles
 from scene_recon.suite import load_suite

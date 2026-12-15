@@ -5,19 +5,21 @@ so partial results can be checked while later runs still train::
 
     summary.md                                status, cost and quality tables, comparisons, figures
     summary.csv                               one row per run and seed
-    paired_comparison.csv                     per-scene differences to the reference run, with intervals
+    paired_comparison.csv                     mean differences to the reference run, with intervals
     plots/metrics_vs_source_views.png         each metric against the number of input views
     plots/quality_vs_speed.png                quality against rendering speed
     plots/training_curves.png                 training loss and validation quality during training
     plots/renders_<n>_source_views.png        the same views rendered by every run, next to the truth
 
-The report only reads the files each run wrote, so it can be regenerated at
-any time. Evaluations and profiles that no longer match the run's checkpoint
-and settings are left out and listed with the reason (see
-``scene_recon.provenance``). A current result whose checkpoint does not have
-the requested number of training steps is shown as *interim*: it appears in
-the quality tables, marked, but not in best values, figures or paired
-comparisons.
+The report reads the files each run wrote and the test split's fingerprint,
+so it can be regenerated at any time without touching the models.
+Evaluations and profiles that no longer match the run's checkpoint, settings
+or test data are left out and listed with the reason (see
+``scene_recon.provenance``). If the suite requested training, a current
+result whose checkpoint does not have exactly the requested number of
+training steps is *interim*: it appears in the quality tables, marked, but
+not in best values, quality figures or paired comparisons. Its training
+curves are still drawn.
 
 Every evaluation also saves the software it was made with
 (``environment.evaluation_software``). If two runs' records differ or cannot

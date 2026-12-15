@@ -1,16 +1,18 @@
 """Estimate how long a suite takes on this machine, for a few step budgets.
 
-``scene-recon estimate-time`` times a few training steps of every run and the
-scoring of one view per evaluation protocol, then multiplies those times by
-the work the suite will do (training steps, validations and scored views).
+``scene-recon estimate-time`` times a few training steps of every run, the
+data check made at each checkpoint save, and the scoring of a few test views
+with each evaluation protocol. It then multiplies those times by the work the
+suite will do (training steps, validations and scored views).
 ``scripts/run_comparison.sh`` runs it after its trial, and can pick the
 largest step budget that fits in a given number of hours
 (``largest_budget_within``).
 
-The steps are timed in the first training phase, which always uses two
-source views, so the estimate errs on the long side. With ``parallel_runs``
-above 1, the runs that will train together are also timed together. Starting
-each run and writing checkpoint files are not included.
+The steps are timed in the first training phase. In the comparison that phase
+uses two source views and the later steps one or two, so the estimate errs on
+the long side. With ``parallel_runs`` above 1, the runs that will train
+together are also timed together. Starting each run and writing checkpoint
+files are not included.
 """
 
 from __future__ import annotations
@@ -257,10 +259,10 @@ class Saving:
     """Time of the training data check that every checkpoint save makes (its fingerprint)."""
 
     first_seconds: float
-    """First save in a process, which reads and hashes every file of the training split."""
+    """First save in a process, which computes the training split's fingerprint for the first time."""
 
     seconds_per_save: float
-    """Every later save, which checks the size and modification time of every file again."""
+    """Every later save, which computes the fingerprint again."""
 
     test_first_seconds: float
     """First fingerprint of the test split in a process (recorded by evaluations and profiles)."""

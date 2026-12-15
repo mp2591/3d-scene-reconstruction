@@ -98,7 +98,7 @@ the result.
 ## Step by step
 
 1. **Create a file** in `src/scene_recon/models/`, for example
-   `pixelnerf.py`. Every file in that directory is imported automatically.
+   `my_nerf.py`. Every file in that directory is imported automatically.
 
 2. **Write and register the model.**
 
@@ -108,8 +108,8 @@ the result.
    from scene_recon.structures import FieldOutput, SceneViews
 
 
-   @MODELS.register("pixelnerf")
-   class PixelNeRF(ReconstructionModel):
+   @MODELS.register("my_nerf")
+   class MyNeRF(ReconstructionModel):
        def __init__(self, hidden_width: int = 512) -> None:
            super().__init__()
            ...
@@ -121,12 +121,12 @@ the result.
            ...
    ```
 
-3. **Write its config**, `configs/models/pixelnerf.yaml`. Every key other than
+3. **Write its config**, `configs/models/my_nerf.yaml`. Every key other than
    `name` is passed to `__init__`.
 
    ```yaml
    model:
-     name: pixelnerf
+     name: my_nerf
      hidden_width: 512
    ```
 
@@ -136,17 +136,17 @@ the result.
    base:
      - base.yaml
      - data/srn_cars.yaml
-     - models/pixelnerf.yaml
+     - models/my_nerf.yaml
 
    experiment:
-     run_name: pixelnerf_srn_cars
+     run_name: my_nerf_srn_cars
    ```
 
 5. **Check the contract** before spending GPU time. This runs the model on
    random inputs and reports the first violation in plain words.
 
    ```bash
-   scene-recon check-model --config configs/pixelnerf_srn_cars.yaml
+   scene-recon check-model --config configs/my_nerf_srn_cars.yaml
    ```
 
    The random test images have the size of the dataset's images, so encoders
@@ -170,7 +170,7 @@ the result.
 6. **Train**, on its own or as one run of a suite ([suites.md](suites.md)).
 
    ```bash
-   scene-recon train --config configs/pixelnerf_srn_cars.yaml
+   scene-recon train --config configs/my_nerf_srn_cars.yaml
    ```
 
 ## Input normalization

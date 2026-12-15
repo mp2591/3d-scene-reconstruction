@@ -10,7 +10,8 @@ model. We pair two encoders that were pretrained without labels, ConvNeXt V2-T
 (FCMAE) and Hiera-T (MAE), with two decoders, pixelNeRF's MLP and a Hiera-style
 transformer decoder. All four models are trained with the same recipe on
 ShapeNet-SRN Cars and compared on image quality, training time and rendering
-speed. The report (`final_report.pdf`) describes the method and the results.
+speed. Our report, `final_report.pdf` (submitted separately), describes the
+method and the results.
 
 ## Team
 
@@ -24,7 +25,8 @@ speed. The report (`final_report.pdf`) describes the method and the results.
 
 Test results on the first 50 cars of the ShapeNet-SRN Cars test split after
 400,000 training steps. "1 view" uses source view 64 and "2 views" uses views
-64 and 104, as in pixelNeRF. Every other view of each car is scored.
+64 and 104, as in pixelNeRF's released evaluation code. Every other view of
+each car is scored.
 
 | Model | Run name | Params (M) | FPS | PSNR (1 view) | SSIM (1 view) | LPIPS (1 view) | PSNR (2 views) | SSIM (2 views) | LPIPS (2 views) | Training hours |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -42,8 +44,8 @@ numbers from their papers.
 
 ## Setup
 
-You need Python 3.10 or newer. Training needs an NVIDIA GPU; the tests and the
-smoke test run on a CPU.
+You need Python 3.10 or newer. The full experiment needs an NVIDIA GPU; the
+tests and the smoke tests run on a CPU.
 
 ```bash
 git clone https://github.com/mp2591/3d-scene-reconstruction.git
@@ -63,7 +65,8 @@ pip install --force-reinstall torch torchvision --index-url https://download.pyt
 
 On a Linux GPU machine, `bash scripts/setup_linux.sh` does all of the setup:
 it creates `.venv`, installs the package, checks the GPU, downloads the data and
-the Hiera-T weights, and runs the tests.
+the Hiera-T weights, and runs the tests. Activate the environment afterwards
+with `source .venv/bin/activate`.
 
 ## Data
 
@@ -111,7 +114,8 @@ does the following when it reads a scene:
 ## Running the code
 
 The command-line tool is `scene-recon`. Every command takes a YAML config with
-`--config`, and `--set key=value` changes single settings.
+`--config`, and `--set key=value` changes single settings (a suite file can
+limit which ones). `scene-recon <command> --help` lists the options.
 
 | Command | What it does |
 |---|---|
@@ -120,7 +124,7 @@ The command-line tool is `scene-recon`. Every command takes a YAML config with
 | `scene-recon profile` | Count parameters and measure rendering speed. |
 | `scene-recon check-model` | Check that a model works with the pipeline, in a few seconds. |
 | `scene-recon run-suite` | Train, evaluate and profile several models and write a comparison report. |
-| `scene-recon estimate-time` | Time a few steps and estimate how long a suite takes on this machine. |
+| `scene-recon estimate-time` | Time a few steps and estimate how long a suite takes for the step budgets given with `--steps`. |
 
 **Smoke test.** This trains a tiny test model on generated spheres. It needs no
 data and takes about a minute on a CPU:
@@ -131,7 +135,8 @@ scene-recon evaluate --config configs/smoke_test.yaml
 ```
 
 **The full experiment.** This trains the four models of the report at the same
-time on one GPU, scores them, measures their speed and writes the report:
+time on one GPU, scores them, measures their speed and writes the comparison
+report (`summary.md`):
 
 ```bash
 scene-recon run-suite --config configs/suites/proposal_comparison.yaml --set experiment.output_dir=runs experiment.device=cuda
@@ -178,7 +183,9 @@ pixelNeRF's training on ShapeNet-SRN:
 
 ## Outputs and logs
 
-Each run writes to `<output_dir>/<suite>/<run>/seed_<seed>/`:
+Each run of a suite writes to `<output_dir>/<suite>/<run>/seed_<seed>/`; a
+single run started with `scene-recon train` writes to `<output_dir>/<run_name>/`
+(for example `runs/smoke_test/`). Both hold:
 
 | File | Contents |
 |---|---|
@@ -190,7 +197,7 @@ Each run writes to `<output_dir>/<suite>/<run>/seed_<seed>/`:
 
 The suite folder (`runs/proposal_comparison/`) has `suite.log` (training
 progress every 100 steps, validation, evaluation and profiling),
-`summary.md` (the report), `summary.csv`, `paired_comparison.csv` and `plots/`.
+`summary.md` (the comparison report), `summary.csv`, `paired_comparison.csv` and `plots/`.
 `run_comparison.sh` also writes everything it prints to
 `runs/run_comparison.log`. To view the training curves:
 

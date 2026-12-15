@@ -166,7 +166,7 @@ runs/<suite_name>/
   suite.log                          everything the suite printed, with timestamps
   summary.md                         the report: tables, comparisons and figures
   summary.csv                        the same numbers, one row per run and seed
-  paired_comparison.csv              per-scene differences to the reference run, with confidence intervals
+  paired_comparison.csv              mean differences to the reference run, with confidence intervals
   plots/
     metrics_vs_source_views.png      each metric against the number of input views
     quality_vs_speed.png             PSNR against rendering speed

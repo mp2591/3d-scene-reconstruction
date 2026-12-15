@@ -137,8 +137,9 @@ def check_checkpoint_is_compatible(checkpoint_path: Path) -> None:
 def check_training_data_unchanged(checkpoint_path: Path, train_scenes: SceneDataset) -> None:
     """Refuse to continue training on other data than the checkpoint was trained on.
 
-    The data fingerprint also catches a changed dataset in the same folder, for
-    example a resized copy.
+    The check compares data fingerprints (``SceneDataset.fingerprint``). For
+    SRN these hold only the class and the number of scenes, so images replaced
+    in place, for example by a resized copy, are not noticed.
     """
     check_training_fingerprint(checkpoint_path, train_scenes.fingerprint)
 
@@ -154,8 +155,8 @@ def check_training_fingerprint(checkpoint_path: Path, current_fingerprint: Calla
         return
     current = _canonical(current_fingerprint())
     if set(trained_on) != set(current):
-        # For example an SRN checkpoint from before content hashing ("files_sha256"):
-        # its fingerprint cannot show that the files are unchanged.
+        # A fingerprint with other fields, such as a hash of the files, cannot be
+        # compared with the current one.
         raise ConfigError(
             f"{checkpoint_path} records its training data in an older fingerprint format "
             f"({_show(trained_on)}), which cannot confirm that the training split still holds the same "
