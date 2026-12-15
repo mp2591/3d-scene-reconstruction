@@ -1,0 +1,105 @@
+experiment:
+  run_name: convnextv2_mlp/seed_0
+  output_dir: runs/four_models_400k_15d04e4_20261202T042050Z/proposal_comparison
+  seed: 0
+  device: cuda
+  float32_matmul_precision: high
+loss:
+  name: mse
+renderer:
+  num_coarse_samples: 64
+  num_fine_samples: 32
+  num_fine_depth_samples: 16
+  fine_depth_std: 0.01
+  background_color:
+  - 1.0
+  - 1.0
+  - 1.0
+  ray_chunk_size: 2048
+optimization:
+  optimizer: adam
+  betas:
+  - 0.9
+  - 0.999
+  weight_decay: 0.0
+  learning_rate: 0.0001
+  warmup_steps: 2000
+  decay_rate: 0.1
+  decay_steps: 400000
+  group_overrides: {}
+training:
+  num_steps: 400000
+  batch_size: 4
+  rays_per_scene: 128
+  views_per_scene: 50
+  num_source_views:
+  - 1
+  - 2
+  first_phase_steps: 300000
+  first_phase_num_source_views:
+  - 2
+  first_phase_rays_in_object_box: true
+  num_workers: 8
+  log_every: 100
+  validate_every: 5000
+  checkpoint_every: 5000
+validation:
+  num_scenes: 4
+  num_target_views: 4
+  source_views:
+  - 64
+  - 104
+  metrics:
+  - psnr
+  - ssim
+evaluation:
+  source_view_sets:
+  - - 64
+  - - 64
+    - 104
+  metrics:
+  - psnr
+  - ssim
+  - lpips
+  num_scenes: 50
+  num_target_views: null
+  save_images: false
+  num_preview_scenes: 4
+  metric_batch_size: 50
+profiling:
+  num_frames: 20
+  num_warmup_frames: 2
+  min_free_gpu_memory: 0.02
+data:
+  train:
+    name: srn
+    split_dir: data/srn_cars/cars_train
+    near: 0.8
+    far: 1.8
+    pixel_centers: integer
+  val:
+    name: srn
+    split_dir: data/srn_cars/cars_val
+    near: 0.8
+    far: 1.8
+    pixel_centers: integer
+  test:
+    name: srn
+    split_dir: data/srn_cars/cars_test
+    near: 0.8
+    far: 1.8
+    pixel_centers: integer
+model:
+  name: pixel_aligned_nerf
+  encoder:
+    name: convnextv2
+    model_name: convnextv2_tiny.fcmae
+    pretrained: true
+    num_features: 256
+    input_normalization: imagenet
+  decoder:
+    name: pixelnerf_mlp
+    hidden_width: 512
+    num_frequencies: 6
+    num_blocks: 5
+    pool_after_block: 3

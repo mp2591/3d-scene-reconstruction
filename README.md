@@ -205,6 +205,21 @@ progress every 100 steps, validation, evaluation and profiling),
 tensorboard --logdir runs
 ```
 
+## Logs of our experiment
+
+`logs/` holds the outputs of the run reported above (GH200, December 2026),
+without the checkpoints and TensorBoard files:
+
+| File | Contents |
+|---|---|
+| `logs/suite.log` | The full log: training loss and PSNR every 100 steps, validation PSNR and SSIM every 5,000 steps, test evaluation progress and the speed measurement, for all four models. |
+| `logs/summary.md` | The comparison report, with its figures in `logs/plots/`. |
+| `logs/summary.csv` | One row per model: steps, training hours, parameters, FPS, PSNR, SSIM and LPIPS. |
+| `logs/paired_comparison.csv` | Each model minus the reference (ConvNeXt V2-MLP), with 95% confidence intervals over the 50 test cars. |
+| `logs/<model>/config.yaml` | The full config the model was trained with. |
+| `logs/<model>/evaluation.json` | Test scores, overall and for each test car. |
+| `logs/<model>/profile.json` | Parameter counts and rendering speed. |
+
 ## Repository layout
 
 ```
@@ -214,6 +229,7 @@ configs/                  YAML configs
   models/                 The four models of the report, and a tiny test model
   suites/                 Groups of runs: the full experiment, its trial, a smoke test
 docs/                     More detailed documentation
+logs/                     Logs and results of our experiment
 scripts/
   setup_linux.sh          Sets up a Linux GPU machine
   run_comparison.sh       Runs the full experiment

@@ -1,0 +1,102 @@
+{
+  "image_size": [
+    128,
+    128
+  ],
+  "num_source_views": 1,
+  "settings": {
+    "compatibility_version": 5,
+    "profiling": {
+      "num_frames": 20,
+      "num_warmup_frames": 2,
+      "min_free_gpu_memory": 0.02
+    },
+    "float32_matmul_precision": "high",
+    "renderer": {
+      "num_coarse_samples": 64,
+      "num_fine_samples": 32,
+      "num_fine_depth_samples": 16,
+      "fine_depth_std": 0.01,
+      "background_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "ray_chunk_size": 2048
+    },
+    "model": {
+      "name": "pixel_aligned_nerf",
+      "encoder": {
+        "name": "convnextv2",
+        "model_name": "convnextv2_tiny.fcmae",
+        "pretrained": true,
+        "num_features": 256,
+        "input_normalization": "imagenet"
+      },
+      "decoder": {
+        "name": "hiera_transformer",
+        "width": 256,
+        "num_heads": 4,
+        "num_frequencies": 6,
+        "window_size": 8,
+        "local_depth": 3,
+        "global_depth": 2,
+        "mlp_ratio": 2.0
+      }
+    },
+    "source_views": [
+      64
+    ],
+    "test_data": {
+      "name": "srn",
+      "split_dir": "data/srn_cars/cars_test",
+      "near": 0.8,
+      "far": 1.8,
+      "pixel_centers": "integer"
+    },
+    "test_data_fingerprint": {
+      "dataset": "SRNDataset",
+      "num_scenes": 704
+    },
+    "image_size": [
+      128,
+      128
+    ],
+    "device": {
+      "device": "cuda",
+      "name": "NVIDIA GH200 480GB",
+      "torch": "2.11.0+cu128",
+      "timm": "1.0.31"
+    }
+  },
+  "environment": {
+    "python": "3.13.18",
+    "torch": "2.11.0+cu128",
+    "timm": "1.0.31",
+    "lpips": "0.1.4",
+    "cuda": "12.8",
+    "platform": "Linux-5.14.0-570.124.1.el9_6.aarch64-aarch64-with-glibc2.39",
+    "gpus": [
+      "NVIDIA GH200 480GB"
+    ],
+    "source_revision": "15d04e4c977a800c82b861ea9d6bdbc7d3e55b6b",
+    "source_modified": false
+  },
+  "parameters": {
+    "total": 31212164,
+    "trainable": 31212164,
+    "groups": {
+      "encoder": 27864960,
+      "adapter": 368896,
+      "decoder": 2978308
+    }
+  },
+  "rendering": {
+    "encode_seconds": 0.009516043588519096,
+    "seconds_per_frame": 0.2566566857509315,
+    "frames_per_second": 3.896255408559411,
+    "peak_memory_allocated_gb": 2.660761088,
+    "peak_memory_reserved_gb": 3.581935616,
+    "least_free_memory_gb": 97.664958464
+  }
+}
