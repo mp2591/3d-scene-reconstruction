@@ -1,17 +1,19 @@
 # Sparse-View 3D Scene Reconstruction
 
-This is the code for our final project on sparse-view 3D reconstruction with
-generalizable neural radiance fields (NeRFs). The models follow pixelNeRF: they
-look at one or two photos of an object they have never seen and render it from
-new viewpoints, without training a new model for each object.
+This is the code for our final project on sparse-view 3D reconstruction. Our
+models are neural radiance fields (NeRFs). A NeRF predicts the color and density
+(how solid it is) of a 3D point. Our models follow pixelNeRF. They look at one
+or two photos of an object they have never seen and render it from new
+viewpoints. They do not need to be trained again for each new object.
 
 We test whether newer image encoders and decoders improve a pixelNeRF-style
-model. We pair two encoders that were pretrained without labels, ConvNeXt V2-T
-(FCMAE) and Hiera-T (MAE), with two decoders, a simplified version of
-pixelNeRF's MLP and a Hiera-style transformer decoder. All four models are
-trained with the same recipe on ShapeNet-SRN Cars and compared on image
-quality, training time and rendering speed. Our report, `final_report.pdf` (in
-the submission zip next to this folder), describes the method and the results.
+model. We use two encoders, ConvNeXt V2-T and Hiera-T. Both were pretrained on
+ImageNet by hiding parts of images and learning to fill them in (FCMAE and MAE).
+We use two decoders, a simplified version of pixelNeRF's MLP and a Hiera-style
+transformer decoder. All four combinations are trained with the same recipe on
+ShapeNet-SRN Cars. We compare them on image quality, training time and
+rendering speed. Our report, `final_report.pdf` (in the submission zip next to
+this folder), describes the method and the results.
 
 ## Team
 
@@ -23,10 +25,11 @@ the submission zip next to this folder), describes the method and the results.
 
 ## Results
 
-Test results on the first 50 cars of the ShapeNet-SRN Cars test split after
-400,000 training steps. "1 view" uses source view 64 and "2 views" uses views
-64 and 104, as in pixelNeRF's released evaluation code. Every other view of
-each car is scored.
+These are test results on the first 50 cars of the ShapeNet-SRN Cars test
+split, after 400,000 training steps. "1 view" means the model gets one source
+view (input photo), view 64. "2 views" means it gets views 64 and 104. These are
+the same source views as in pixelNeRF's released evaluation code. All the other
+views of each car are scored.
 
 | Model | Run name | Params (M) | FPS | PSNR (1 view) | SSIM (1 view) | LPIPS (1 view) | PSNR (2 views) | SSIM (2 views) | LPIPS (2 views) | Training hours |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -35,18 +38,22 @@ each car is scored.
 | ConvNeXt V2-Transformer | `convnextv2_transformer` | 31.21 | 3.90 | 23.90 | 0.908 | 0.124 | 25.97 | 0.933 | 0.100 | 24.1 |
 | Hiera-Transformer | `hiera_transformer` | 30.49 | 3.92 | 23.19 | 0.898 | 0.134 | 25.40 | 0.926 | 0.111 | 23.7 |
 
-Higher PSNR and SSIM are better, and lower LPIPS is better. FPS is measured
-with one model on the GPU at a time, at 128 x 128 with 1 source view, and does
-not include encoding the source view. The four models trained at the same time
-on one NVIDIA GH200, so the training hours are not each model's speed alone.
-pixelNeRF and TransNeRF were not retrained; the report compares with the
-numbers from their papers.
+PSNR and SSIM measure how close the rendered image is to the true image
+(higher is better). LPIPS measures how different the two images look to a
+neural network (lower is better). FPS (frames per second) is the rendering
+speed. It is measured with one model on the GPU at a time, at 128 x 128 with 1
+source view. Encoding the source view is not included. The four models were
+trained at the same time on one NVIDIA GH200, so they shared the GPU. Their
+training hours are not the time each model would need alone. We did not
+retrain pixelNeRF and TransNeRF. The report uses the numbers from their
+papers.
 
 ## Setup
 
 You need Python 3.10 or newer. The full experiment needs an NVIDIA GPU with
-enough memory to train the four models at once; we used a GH200 with 96 GB.
-The tests and the smoke tests run on a CPU.
+enough memory to train the four models at once. We used a GH200 with 96 GB.
+The tests and the smoke tests (short runs that check that everything works)
+run on a CPU.
 
 ```bash
 git clone https://github.com/mp2591/3d-scene-reconstruction.git
@@ -73,14 +80,15 @@ with `source .venv/bin/activate`.
 
 The data files are not part of this repository.
 
-**ShapeNet-SRN Cars** (Sitzmann et al., 2019), in the version distributed with
-pixelNeRF (Yu et al., 2021). It has 128 x 128 renders of cars on a white
-background, each with its camera pose and intrinsics. The split has 2,458
-training cars with 50 views each, and 352 validation and 704 test cars with 251
-views each. Download
+**ShapeNet-SRN Cars** (Sitzmann et al., 2019), in the version shared by
+pixelNeRF (Yu et al., 2021). It has 128 x 128 images of cars on a white
+background. Each image comes with its camera pose (position and direction) and
+intrinsics (focal length and image center). There are 2,458 training cars with
+50 views each, and 352 validation and 704 test cars with 251 views each.
+Download
 [`srn_cars.zip`](https://drive.google.com/file/d/19yDsEJjx9zNpOKz9o6AaK-E8ED6taJWU/view)
-(2.4 GB, the file `setup_linux.sh` downloads) from pixelNeRF's Google Drive and
-unpack it so that these folders exist:
+(2.4 GB) from pixelNeRF's Google Drive. It is the same file that
+`setup_linux.sh` downloads. Unpack it so that these folders exist:
 
 ```
 data/srn_cars/cars_train/
@@ -90,14 +98,15 @@ data/srn_cars/cars_test/
 
 The paths are set in `configs/data/srn_cars.yaml`.
 
-**Preprocessing.** Nothing is done offline. The loader (`src/scene_recon/data/srn.py`)
-does the following when it reads a scene:
+**Preprocessing.** Nothing is done ahead of time. The loader
+(`src/scene_recon/data/srn.py`) does these steps when it reads a scene:
 
 - Images are read as RGB, scaled to [0, 1] and kept at 128 x 128. There is no
   data augmentation.
-- Poses are 4 x 4 camera-to-world matrices. The principal point is shifted by
-  half a pixel (`pixel_centers: integer`), so the rays are exactly the rays the
-  pixelNeRF code casts.
+- Each pose is a 4 x 4 matrix that maps camera coordinates to world
+  coordinates. The image center (principal point) is shifted by half a pixel
+  (`pixel_centers: integer`). This way, our rays are exactly the rays that the
+  pixelNeRF code uses.
 - Each encoder normalizes its input with the ImageNet mean and standard
   deviation inside the model.
 - For the first 300,000 training steps, training rays are taken only from the
@@ -115,9 +124,10 @@ does the following when it reads a scene:
 
 ## Running the code
 
-The command-line tool is `scene-recon`. Every command takes a YAML config with
-`--config`, and `--set key=value` changes single settings (a suite file can
-limit which ones). `scene-recon <command> --help` lists the options.
+The command-line tool is `scene-recon`. Every command takes a YAML config file
+with `--config`. You can change single settings with `--set key=value`. A suite
+file (a group of runs) can limit which settings may be changed.
+`scene-recon <command> --help` lists the options.
 
 | Command | What it does |
 |---|---|
@@ -144,15 +154,15 @@ report (`summary.md`):
 scene-recon run-suite --config configs/suites/proposal_comparison.yaml --set experiment.output_dir=runs experiment.device=cuda
 ```
 
-On a Linux server, `bash scripts/run_comparison.sh runs` does the same after a
-short trial run, and also estimates how long the experiment will take. Our run
-took about 24 hours of training on a GH200, plus a few hours of scoring. If the
-run stops, start the same command again: it continues from the last checkpoint
-(saved every 5,000 steps). `docs/running_on_a_gpu_server.md` has more details on
+On a Linux server, `bash scripts/run_comparison.sh runs` does the same. It
+first does a short trial run and estimates how long the experiment will take.
+Our run took about 24 hours of training on a GH200, plus a few hours of
+scoring. If the run stops, start the same command again. It continues from the
+last checkpoint (saved every 5,000 steps). `docs/running_on_a_gpu_server.md` has more details on
 running it on a server.
 
-**One model.** Each trained run has its complete config in its folder, which
-works with the other commands, for example:
+**One model.** Each trained run saves its full config in its folder. You can
+use this config with the other commands, for example:
 
 ```bash
 scene-recon evaluate --config runs/proposal_comparison/convnextv2_mlp/seed_0/config.yaml
@@ -173,23 +183,26 @@ The model configs are in `configs/models/`:
 All four models use the same settings (`configs/base.yaml`), which follow
 pixelNeRF's training on ShapeNet-SRN:
 
-- 400,000 steps, 4 cars per step and 128 rays per car, Adam with a learning
-  rate of 1e-4 for all parameters. The learning rate warms up over the first
-  2,000 steps and decays exponentially from the start, tenfold over the whole
-  training (pixelNeRF keeps it fixed).
-- Two source views and rays from the car's bounding box for the first 300,000
-  steps, then one or two source views and rays from the whole image.
-- 64 coarse and 32 fine samples per ray, between 0.8 and 1.8 from the camera.
-  16 of the fine samples are placed around the depth found by the coarse pass.
-- The loss is the sum of the mean squared errors of the coarse and the fine
-  colors.
+- 400,000 steps, with 4 cars per step and 128 rays (pixels) per car.
+- The Adam optimizer with a learning rate of 1e-4 for all parameters. The
+  learning rate grows from near zero over the first 2,000 steps. At the same
+  time, it goes down slowly from the first step and reaches one tenth at the
+  end (pixelNeRF keeps it fixed).
+- For the first 300,000 steps, the model gets 2 source views, and rays come
+  only from the box around the car. After that, it gets 1 or 2 source views,
+  and rays come from the whole image.
+- Each ray goes from 0.8 to 1.8 away from the camera. On it, we take 64 coarse
+  points and then 32 fine points. 16 of the fine points are placed near the
+  depth that the coarse points found.
+- The loss is the mean squared error (MSE) of the coarse colors plus the MSE of
+  the fine colors.
 - Random seed 0, so all models see the same cars, views and rays at every step.
 
 ## Outputs and logs
 
-Each run of a suite writes to `<output_dir>/<suite>/<run>/seed_<seed>/`; a
+Each run of a suite writes to `<output_dir>/<suite>/<run>/seed_<seed>/`. A
 single run started with `scene-recon train` writes to `<output_dir>/<run_name>/`
-(for example `runs/smoke_test/`). Both hold:
+(for example `runs/smoke_test/`). Both folders hold:
 
 | File | Contents |
 |---|---|
