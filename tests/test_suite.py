@@ -165,7 +165,7 @@ def test_stages_always_run_in_pipeline_order(tmp_path: Path):
         {"validation": {"source_views": [1]}},
         {"profiling": {"num_frames": 2}},
         {"data": {"test": {"num_scenes": 3}}},
-        {"renderer": {"ray_chunk_size": 512}},  # rendering speed depends on it (review B(c))
+        {"renderer": {"ray_chunk_size": 512}},  # rendering speed depends on it
         {"experiment": {"float32_matmul_precision": "highest"}},  # so does it on this
     ],
 )
@@ -342,7 +342,7 @@ def _paired_rows(suite) -> dict[str, dict]:
 
 
 def test_report_keeps_evaluations_from_other_software_and_says_which(tmp_path: Path):
-    """Review F46, F54, F66 and F67: a saved evaluation stays current, so the report can be made on another machine."""
+    """A saved evaluation stays current, so the report can be made on another machine."""
     suite = load_suite(_write_suite(tmp_path, TWO_RUNS))
     run_suite(suite)
     # SciPy is not named anywhere in the project: SSIM uses it through scikit-image.
@@ -373,7 +373,7 @@ def test_report_keeps_evaluations_from_other_software_and_says_which(tmp_path: P
     ids=["missing", "null", "malformed_version", "unnamed_device", "unreadable_packages"],
 )
 def test_an_evaluation_without_a_readable_software_record_makes_the_comparison_unknown(tmp_path: Path, damage, problem):
-    """Review F59, F65, F68, F76 and F77: never taken for the same software; the report says why, and is written."""
+    """Never taken for the same software; the report says why, and is still written."""
     suite = load_suite(_write_suite(tmp_path, TWO_RUNS))
     run_suite(suite)
     _evaluated_elsewhere(suite, "wide", damage)
@@ -458,7 +458,7 @@ def test_a_damaged_results_file_is_redone_and_does_not_stop_the_suite(tmp_path: 
     ids=["cut_short", "key_given_twice", "not_a_number"],
 )
 def test_a_damaged_progress_file_is_replaced_by_the_checkpoint(tmp_path: Path, monkeypatch, damaged: str):
-    """Review F94: the step is read from the checkpoint itself, so more training steps resume training."""
+    """The step is read from the checkpoint itself, so asking for more training steps resumes training."""
     from scene_recon.checkpoints import progress_file
 
     suite = load_suite(_write_suite(tmp_path, TWO_RUNS))
@@ -592,7 +592,7 @@ def test_single_seed_report_also_compares_runs_scene_by_scene(tmp_path: Path):
     assert "## Paired comparison with narrow" in report and "±" not in report
 
 
-# ---------------------------------------------------------------- follow-up review (#2)
+# ---------------------------------------------------------------- training data and overrides
 
 
 def _write_srn_suite(path: Path, runs: dict) -> Path:
@@ -612,7 +612,7 @@ def _run_cli_in_new_process(suite_file: Path, overrides: list[str]) -> subproces
 
 
 def test_a_finished_run_is_not_reused_after_its_training_data_changed(tmp_path: Path):
-    """R1: the review's reproduction, with two separate command-line processes."""
+    """Runs the suite in two separate command-line processes."""
     splits = write_srn_splits(tmp_path / "srn")
     overrides = srn_overrides(splits, tmp_path / "runs")
     first = _run_cli_in_new_process(_write_srn_suite(tmp_path / "suite.yaml", {"run_a": {}}), overrides)
@@ -657,7 +657,7 @@ def test_suites_reject_invalid_group_overrides_before_anything_runs(tmp_path: Pa
         load_suite(_write_suite(tmp_path, runs))
 
 
-# ---------------------------------------------------------------- suite outputs and run names (R9)
+# ---------------------------------------------------------------- suite outputs and run names
 
 
 @pytest.mark.parametrize(
@@ -708,7 +708,7 @@ def test_a_report_that_fails_once_does_not_fail_the_suite(tmp_path: Path, monkey
     assert (suite.directory / "summary.md").is_file()
 
 
-# ---------------------------------------------------------------- results of unfinished training (#3 N3)
+# ---------------------------------------------------------------- results of unfinished training
 
 
 def _fail_training_of(monkeypatch, run_name: str) -> None:
@@ -729,7 +729,7 @@ def _comparison_rows(suite) -> list[dict]:
 
 
 def test_a_failed_training_extension_is_not_compared_as_a_finished_experiment(tmp_path: Path, monkeypatch):
-    """The review's scenario: both runs extended from 4 to 6 steps; the reference's extension fails."""
+    """Both runs are extended from 4 to 6 steps; the reference's extension fails."""
     run_suite(load_suite(_write_suite(tmp_path, TWO_RUNS)))
     _fail_training_of(monkeypatch, "narrow")
     extended = load_suite(_write_suite(tmp_path, TWO_RUNS), overrides=["training.num_steps=6"])
@@ -752,7 +752,7 @@ def test_a_failed_training_extension_is_not_compared_as_a_finished_experiment(tm
 
 
 def test_a_run_trained_past_the_requested_steps_is_not_compared(tmp_path: Path):
-    """The review's scenario: one run was trained longer by hand; the suite asks for the shorter length again."""
+    """One run was trained longer by hand; the suite asks for the shorter length again."""
     longer = {**TWO_RUNS, "wide": {**TWO_RUNS["wide"], "training": {"num_steps": 6}}}
     run_suite(load_suite(_write_suite(tmp_path, longer)))
 
@@ -819,7 +819,7 @@ def test_a_profiling_failure_after_a_finished_evaluation_keeps_the_comparison(tm
 
 
 def test_the_proposal_comparison_loads_as_shipped():
-    """Review F1: the complete suite must load as shipped."""
+    """The complete suite must load as shipped."""
     path = CONFIG_DIR / "suites" / "proposal_comparison.yaml"
 
     suite = load_suite(path)

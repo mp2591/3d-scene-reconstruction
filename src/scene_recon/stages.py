@@ -1,19 +1,12 @@
-"""The stages of an experiment, each as one function.
+"""The stages of an experiment, one function each.
 
     run_training    -> checkpoint and TensorBoard logs
     run_evaluation  -> evaluation.json and preview renders
     run_profiling   -> profile.json
 
-The single-run commands (``scene-recon train``, ``evaluate``, ``profile``)
-and the suite runner both call these functions, so a run produces the same
-outputs, and follows the same rules, whichever way it is started.
-
-A checkpoint is only ever used with the settings it was trained with, and
-every results file records the checkpoint (by content hash), the settings
-and the software environment it was made with. See ``scene_recon.provenance``.
-
-``check_run_can_start`` builds and checks everything a run's stages will
-need, without training, so that mistakes surface in seconds.
+The single-run commands and the suite runner both call these functions, so a
+run behaves the same however it is started. ``check_run_can_start`` checks
+everything a run needs before training, so mistakes show up in seconds.
 """
 
 from __future__ import annotations
@@ -70,18 +63,12 @@ def run_training(config: Config, resume: bool = False) -> None:
 
 
 def run_evaluation(config: Config, checkpoint_path: Path | None = None) -> dict[str, Any]:
-    """Evaluate a trained model on the test split with every configured source-view set.
+    """Evaluate a trained model on the test split with every configured set of source views.
 
     Writes ``evaluation.json`` and the preview renders into the run directory,
-    and saves the config it was evaluated with as the run's ``config.yaml``, so
-    that evaluating with that file repeats this evaluation (e.g. on every test
-    scene, after training was last run on fewer).
-
-    A model without trainable parameters (frozen, or analytic) cannot be
-    trained, so it never has a checkpoint: it is evaluated as built, and the
-    results record a hash of its weights instead of a checkpoint. Any other
-    model must have a checkpoint, so random untrained weights are never
-    measured by mistake.
+    and saves the config as the run's ``config.yaml``. A model without trainable
+    parameters has no checkpoint and is evaluated as built. Any other model must
+    have a checkpoint, so untrained weights are never measured by mistake.
 
     Args:
         config: The run to evaluate.
@@ -93,7 +80,7 @@ def run_evaluation(config: Config, checkpoint_path: Path | None = None) -> dict[
     Raises:
         ConfigError: If the checkpoint was trained with other settings than ``config``.
         FileNotFoundError: If a model with trainable parameters has no checkpoint.
-        RuntimeError: If a metric comes out as NaN or infinite; nothing is written then.
+        RuntimeError: If a metric is NaN or infinite. Nothing is written then.
     """
     apply_float32_matmul_precision(config)
     files = RunFiles(config.run_dir)
@@ -108,7 +95,7 @@ def run_evaluation(config: Config, checkpoint_path: Path | None = None) -> dict[
 
     settings = config.evaluation
     device = resolve_device(config.experiment.device)
-    # Read before scoring, so that reading them can never cost a finished evaluation.
+    # Read these before scoring, so a failure here cannot waste a finished evaluation.
     recorded_environment, software = environment(), evaluation_software(device)
     evaluator = Evaluator(
         model,
@@ -173,9 +160,8 @@ def run_evaluation(config: Config, checkpoint_path: Path | None = None) -> dict[
 def run_profiling(config: Config, checkpoint_path: Path | None = None) -> dict[str, Any]:
     """Count parameters and time full-frame rendering on the first test scene.
 
-    Writes ``profile.json`` into the run directory. Speed does not depend on
-    the weights, so an untrained model can be profiled too: a checkpoint is
-    loaded only if one is given or the run has one.
+    Writes ``profile.json`` into the run directory. Speed does not depend on the
+    weights, so a checkpoint is loaded only if one is given or the run has one.
 
     Returns:
         The content written to ``profile.json``.
@@ -253,15 +239,12 @@ def check_model(
 
 
 def check_run_can_start(config: Config, stages: list[str]) -> None:
-    """Build and check everything the given stages of a run will need, without training.
+    """Build and check everything the given stages of a run need, without training.
 
-    Only what the stages use is built: a profile-only run needs no training
-    data, loss or metrics. Checks: the datasets open and have the requested
-    views; an existing checkpoint was trained with these settings and, when
-    training is requested (even if it is already finished and will be
-    skipped), on the data the training split holds now; the loss,
-    metrics (including optional packages such as LPIPS) and optimiser can be
-    built; the model satisfies the contract with the configured sample counts.
+    This checks that the datasets open and have the requested views, that an
+    existing checkpoint matches the settings and the training data, that the
+    loss, metrics and optimizer can be built, and that the model satisfies the
+    contract. Only what the stages use is built.
 
     Raises:
         Exception: The first problem found, as raised by the failing component.
@@ -317,11 +300,7 @@ def check_evaluation_settings(config: Config, test_scenes: SceneDataset) -> None
 
 
 def check_profiling_settings(config: Config, test_scenes: SceneDataset) -> None:
-    """Make sure profiling can run: it renders one view of the first test scene from the first source-view set.
-
-    Only that scene and that set matter; later scenes and protocols, which
-    only evaluation uses, do not affect profiling.
-    """
+    """Check that profiling can run on the first test scene with the first set of source views."""
     check_protocol_feasible(
         test_scenes,
         config.evaluation.source_view_sets[0],
@@ -331,7 +310,7 @@ def check_profiling_settings(config: Config, test_scenes: SceneDataset) -> None:
 
 
 def dataset_image_size(scenes: SceneDataset) -> tuple[int, int]:
-    """(height, width) of a dataset's images, read from its first view."""
+    """Return the (height, width) of a dataset's images, read from its first view."""
     return scenes.load_scene(0, [0]).image_size
 
 
@@ -340,7 +319,7 @@ def _has_trainable_parameters(config: Config) -> bool:
 
 
 def _load_trained_model(config: Config, checkpoint_path: Path) -> tuple[Any, TrainingProgress]:
-    """Build the model and load a checkpoint into it, after checking that the two belong together."""
+    """Build the model and load a checkpoint into it, after checking that they match."""
     if not checkpoint_path.is_file():
         raise FileNotFoundError(f"No checkpoint at {checkpoint_path}. Train the model first, or pass --checkpoint.")
     check_checkpoint_matches_config(checkpoint_path, config)
@@ -350,10 +329,10 @@ def _load_trained_model(config: Config, checkpoint_path: Path) -> tuple[Any, Tra
 
 
 def _how_splits_are_used(config: Config, stages: Sequence[str]) -> dict[str, tuple[set[int], list[int] | None]]:
-    """How the given stages use the model on each split they read.
+    """Return how the given stages use the model on each split.
 
-    Returns, for each split: the numbers of source views it is run with in
-    evaluation mode, and those it is trained with (None if it is not trained on).
+    Returns, for each split: the numbers of source views used in evaluation
+    mode, and the numbers used in training (``None`` if it is not trained on).
     """
     uses = {}
     if "train" in stages:
@@ -378,13 +357,9 @@ def _check_contract_where_used(
 ) -> None:
     """Check the model as each split uses it, at the size of that split's images.
 
-    The training split is checked in training mode (with a backward pass),
-    the validation and test splits in evaluation mode, each with its own
-    numbers of source views. Splits whose images have the same size are
-    checked together, so when all splits share one size (the normal case)
-    the model is checked once and an error passes through unchanged. When
-    the sizes differ, a failure names the splits of the size that failed:
-    some encoders accept only some sizes, such as multiples of their stride.
+    The training split is checked in training mode (with a backward pass), and
+    the validation and test splits in evaluation mode. Splits with the same
+    image size are checked together.
     """
     if "train" in stages:
         pretrained_weights_of(model)  # raises if a part's record could not be stored in a checkpoint

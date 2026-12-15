@@ -29,7 +29,7 @@ def _with_overrides(config: Config, section: str, **changes) -> Config:
 
 
 def test_every_set_option_on_the_command_line_counts():
-    """Review F104: adding `--set experiment.output_dir=...` must not drop the overrides of an earlier --set."""
+    """Adding `--set experiment.output_dir=...` must not drop the overrides of an earlier --set."""
     arguments = ["run-suite", "--config", "suite.yaml", "--set", "training.num_steps=200", "evaluation.num_scenes=5"]
 
     args = cli._build_parser().parse_args([*arguments, "--set", "experiment.output_dir=out"])
@@ -39,7 +39,7 @@ def test_every_set_option_on_the_command_line_counts():
 
 
 def test_an_interrupted_save_never_leaves_the_progress_of_the_older_checkpoint(tmp_path, monkeypatch):
-    """Review F97: interrupted after the checkpoint was replaced, the progress is read from the new checkpoint."""
+    """Interrupted after the checkpoint was replaced, the progress is read from the new checkpoint."""
     from scene_recon import checkpoints
 
     model = nn.Linear(1, 1)
@@ -188,7 +188,7 @@ def test_weights_with_nan_are_never_written_to_a_checkpoint(smoke_config: Config
     assert not RunFiles(smoke_config.run_dir).checkpoint.exists()
 
 
-# ---------------------------------------------------------------- protocols that cannot run (R7)
+# ---------------------------------------------------------------- protocols that cannot run
 
 
 def _with_changes(config: Config, **sections) -> Config:
@@ -203,7 +203,7 @@ def _with_changes(config: Config, **sections) -> Config:
 
 
 def test_an_evaluation_protocol_using_every_view_is_rejected_before_training(smoke_config: Config):
-    """The review's reproduction: two test views, both given to the model."""
+    """Two test views, both given to the model, leave no view to score."""
     config = _with_changes(smoke_config, data_test={"num_views": 2}, evaluation={"source_view_sets": [[0, 1]]})
 
     with pytest.raises(ConfigError, match="uses every view of scene 0"):
@@ -241,11 +241,10 @@ def test_a_later_scene_with_fewer_views_is_caught(tmp_path):
 
 @pytest.mark.parametrize(("split", "stages"), [("val", ["train", "evaluate", "profile"]), ("train", ["train"])])
 def test_the_model_is_checked_at_the_image_size_of_every_split(smoke_config: Config, split: str, stages: list[str]):
-    """The review's reproduction: one split's images have a size the encoder's stride does not divide.
+    """One split's images have a size the encoder's stride does not divide.
 
-    Before, only one split's size was checked (the test split's overrode the
-    validation split's, and the training split's was never checked), so the
-    run passed preflight and failed at its first validation or batch.
+    Every split's image size is checked, so the run fails in preflight
+    instead of at its first validation or batch.
     """
     config = _with_changes(smoke_config, **{f"data_{split}": {"image_size": 17}})  # tiny_conv needs even sides
 
@@ -293,7 +292,7 @@ def test_only_the_training_split_is_checked_in_training_mode(smoke_config: Confi
         check_run_can_start(small_training_images, ["train", "evaluate"])
 
 
-# ---------------------------------------------------------------- profiling validates only what it renders (#3 N1)
+# ---------------------------------------------------------------- profiling validates only what it renders
 
 
 def _srn_config_with_test_views(tmp_path, views_per_test_scene: list[int], extra_overrides: list[str]) -> Config:
@@ -310,7 +309,7 @@ def _srn_config_with_test_views(tmp_path, views_per_test_scene: list[int], extra
 
 
 def test_profiling_ignores_later_scenes_it_never_renders(tmp_path):
-    """The review's example: scene A has 3 views, scene B 2; source views [0, 1] for both scenes."""
+    """Scene A has 3 views, scene B 2; source views [0, 1] for both scenes."""
     from scene_recon.stages import run_profiling
 
     config = _srn_config_with_test_views(

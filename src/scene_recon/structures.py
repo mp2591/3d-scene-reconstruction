@@ -157,7 +157,7 @@ class RenderOutput:
     """The result of volume rendering a set of rays."""
 
     rgb: Tensor
-    """Shape (B, R, 3). Rendered colour, composited over the background colour."""
+    """Shape (B, R, 3). Rendered color, composited over the background color."""
 
     depth: Tensor
     """Shape (B, R). Expected distance along the ray."""
@@ -166,7 +166,7 @@ class RenderOutput:
     """Shape (B, R). Total weight along the ray: 0 for empty space, 1 for a solid hit."""
 
     weights: Tensor
-    """Shape (B, R, S). Contribution of each sample to its ray's colour."""
+    """Shape (B, R, S). Contribution of each sample to its ray's color."""
 
     sample_depths: Tensor
     """Shape (B, R, S). Distance along the ray of each sample, in increasing order."""

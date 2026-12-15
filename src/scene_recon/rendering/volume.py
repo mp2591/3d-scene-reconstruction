@@ -11,7 +11,7 @@ from scene_recon.structures import FieldOutput, RenderOutput
 def composite_along_rays(
     field: FieldOutput, sample_depths: Tensor, far: Tensor, background_color: Tensor
 ) -> RenderOutput:
-    """Turn per-sample colours and densities into one colour per ray.
+    """Turn per-sample colors and densities into one color per ray.
 
     Each sample stands for the ray segment up to the next sample, and the
     last one for the segment up to ``far``, as in pixelNeRF (the original

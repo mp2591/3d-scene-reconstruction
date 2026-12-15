@@ -3,11 +3,11 @@
 The pipeline treats the network as a black box with two operations:
 
 1. ``encode_scene`` looks at the sparse input views once per scene.
-2. ``query_field`` answers "what colour and density is at these 3D points?"
+2. ``query_field`` answers "what color and density is at these 3D points?"
    and is called many times per scene, once per chunk of rays.
 
 Everything else (ray casting, sampling points along rays, volume rendering,
-the loss, optimisation, evaluation) is done by the pipeline. How a model
+the loss, optimization, evaluation) is done by the pipeline. How a model
 splits its work between an encoder and a decoder, or whether it makes that
 split at all, is up to the model. See ``docs/writing_a_model.md``.
 """
@@ -36,7 +36,7 @@ LEVEL_FINE = "fine"
 
 @dataclass
 class ParameterGroup:
-    """A named set of parameters that is optimised with its own learning rate."""
+    """A named set of parameters that is optimized with its own learning rate."""
 
     name: str
     """Used to address the group from the config, e.g. ``"encoder"``.
@@ -64,7 +64,7 @@ class ReconstructionModel(nn.Module, ABC):
 
         Args:
             source_views: B scenes with V source views each. V varies
-                between calls (the proposal uses 1 to 3), so the model must
+                between calls (the experiments use 1 or 2), so the model must
                 not assume a fixed number of views.
 
         Returns:
@@ -81,7 +81,7 @@ class ReconstructionModel(nn.Module, ABC):
         view_directions: Tensor,
         level: str,
     ) -> FieldOutput:
-        """Predict colour and density at 3D points.
+        """Predict color and density at 3D points.
 
         The points keep their arrangement along rays so that models can
         reason across the samples of a ray (as the ``hiera_transformer``
@@ -100,7 +100,7 @@ class ReconstructionModel(nn.Module, ABC):
         """
 
     def parameter_groups(self) -> list[ParameterGroup]:
-        """Split the parameters into groups that get separate optimiser settings.
+        """Split the parameters into groups that get separate optimizer settings.
 
         The default puts everything in one group called ``"model"``.
         Override it to, for example, train a pretrained encoder with a lower

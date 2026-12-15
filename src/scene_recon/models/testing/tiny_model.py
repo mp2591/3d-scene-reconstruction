@@ -48,7 +48,7 @@ class TinyPixelAlignedNeRF(ReconstructionModel):
 
     To predict a 3D point, the point is projected into every source view, the
     encoder's feature map is read at that pixel, and the decoder combines the
-    per-view features into colour and density. The same decoder is used for
+    per-view features into color and density. The same decoder is used for
     the coarse and the fine rendering pass.
     """
 

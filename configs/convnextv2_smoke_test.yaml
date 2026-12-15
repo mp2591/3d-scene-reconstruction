@@ -6,7 +6,7 @@ base:
 experiment:
   run_name: convnextv2_smoke_test_v3
 
-# Smaller and faster for a laptop test (these override File 1):
+# Smaller and faster for a laptop test (these override models/convnextv2_mlp.yaml).
 model:
   encoder:
     pretrained: false

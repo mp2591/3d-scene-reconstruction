@@ -1,4 +1,4 @@
-"""The Hiera transformer decoder: pixelNeRF's decoder with Hiera-style transformer blocks instead of MLP blocks."""
+"""Transformer decoder: the pixelNeRF decoder with Hiera-style transformer blocks instead of MLP blocks."""
 
 from __future__ import annotations
 
@@ -13,30 +13,29 @@ from scene_recon.registry import DECODERS
 
 @DECODERS.register("hiera_transformer")
 class HieraTransformerDecoder(nn.Module):
-    """Predicts colour and density for the 3D points of each ray from what each source view shows.
+    """Predicts color and density for the samples on each ray.
 
-    It follows the plan of pixelNeRF's decoder (``pixelnerf_mlp``): the same
-    inputs, a few blocks on each source view alone, an average over the
-    views, a few more blocks and one output layer. The difference is the
-    blocks: transformer blocks that also look at the other samples of the
-    point's ray, arranged as Hiera arranges its stages on an image.
+    The structure follows the pixelNeRF MLP decoder (``pixelnerf_mlp``), but
+    the MLP blocks are replaced by transformer blocks that attend to other
+    samples on the same ray:
 
-    1. Input layer, as pixelNeRF's: the image feature at the point, the
-       point's position (with sines and cosines) and the ray's direction,
-       both in the source camera's frame, mapped to ``width`` channels.
-    2. Local blocks (``local_depth``), each view on its own: every sample
-       attends to the samples in its group of ``window_size`` neighbours
-       along the ray, as Hiera's first stages attend within a mask unit.
-    3. Average over the views, as pixelNeRF's, so any number of views works.
-       Like pixelNeRF's, it includes views that cannot see the point.
-    4. Pooled blocks (``global_depth``): neighbouring pairs of samples are
-       merged into one token, the merged tokens attend across the whole ray,
-       and each is copied back to its two samples, as Hiera pools its tokens
-       and attends globally in its later stages.
-    5. Output layer: red, green, blue (sigmoid) and density (softplus), as pixelNeRF's.
+    1. An input layer maps the image feature, the encoded point position and
+       the ray direction (both in the source camera frame) to ``width`` channels.
+    2. ``local_depth`` local blocks run on each source view separately. The
+       ray is split into windows of ``window_size`` neighboring samples, and
+       each sample attends to all samples in its window (itself included),
+       like the mask units in Hiera's early stages.
+    3. The features are averaged over the source views, so any number of
+       views works. As in pixelNeRF, views that cannot see the point are
+       included in the average.
+    4. Adjacent pairs of samples are pooled once into one token,
+       ``global_depth`` attention blocks run across the whole pooled ray, and
+       each pooled token is combined with the original features of its two
+       samples, like the pooling in Hiera's later stages.
+    5. An output layer predicts RGB (sigmoid) and density (softplus).
 
-    The points of each ray must come ordered from near to far, as the
-    renderer gives them. The same decoder serves both rendering passes.
+    Samples must be ordered from near to far along each ray. The same decoder
+    is used for the coarse and fine passes.
     """
 
     def __init__(
@@ -52,14 +51,14 @@ class HieraTransformerDecoder(nn.Module):
     ) -> None:
         """
         Args:
-            num_features: Size of the image feature vector for each point; set by the model.
-            width: Channels of every token.
-            num_heads: Attention heads in every block; must divide ``width``.
-            num_frequencies: Sine and cosine frequencies that encode positions (as ``pixelnerf_mlp``).
-            window_size: Samples per local group in the local blocks.
-            local_depth: Blocks on each view alone, before the average.
-            global_depth: Blocks across the pooled ray, after the average.
-            mlp_ratio: Hidden width of every block's MLP, relative to ``width``.
+            num_features: Size of the image feature for each point (set by the model).
+            width: Number of channels per token.
+            num_heads: Number of attention heads per block. Must divide ``width``.
+            num_frequencies: Number of frequencies in the positional encoding.
+            window_size: Number of samples per window in the local blocks.
+            local_depth: Number of local blocks (per view, before averaging).
+            global_depth: Number of global blocks (after averaging).
+            mlp_ratio: Hidden size of each block's MLP relative to ``width``.
         """
         super().__init__()
         self.width = width
@@ -92,7 +91,7 @@ class HieraTransformerDecoder(nn.Module):
         encoded_points = positional_encoding(points_camera, self.num_frequencies)
         x = self.input_layer(torch.cat([features, encoded_points, directions_camera], dim=-1))
 
-        x = self.local(x.reshape(-1, num_samples, self.width))  # every view of every ray on its own
+        x = self.local(x.reshape(-1, num_samples, self.width))  # each view and ray separately
         x = x.reshape(batch_size, num_views, num_rays, num_samples, self.width).mean(dim=1)  # average over views
         x = self.pooled(x.reshape(-1, num_samples, self.width))
         x = x.reshape(batch_size, num_rays, num_samples, self.width)

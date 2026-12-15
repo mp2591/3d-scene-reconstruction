@@ -54,7 +54,7 @@ class TestStratifiedSampling:
         assert (depths[..., 1:] >= depths[..., :-1]).all()
         assert depths.min() >= 0.8 and depths.max() <= 1.8
 
-    def test_without_randomisation_samples_sit_at_bin_centres(self):
+    def test_without_randomization_samples_sit_at_bin_centers(self):
         depths = sample_stratified_depths(_rays(), num_samples=4, generator=None)
 
         expected = torch.tensor([0.925, 1.175, 1.425, 1.675])
@@ -98,7 +98,7 @@ class TestSamplingAroundDepth:
         assert depths.min() >= 0.8 and depths.max() <= 1.8
         assert (depths[0, 0] - 1.3).abs().max() < 0.05  # five standard deviations
 
-    def test_without_randomisation_samples_sit_symmetrically_around_the_depth(self):
+    def test_without_randomization_samples_sit_symmetrically_around_the_depth(self):
         depth = torch.full((1, 1), 1.3)
 
         depths = sample_around_depth(_rays(1, 1), depth, num_samples=4, spread=0.01, generator=None)
@@ -148,12 +148,12 @@ class TestCompositing:
 
 
 class TestRaySelection:
-    def test_training_rays_carry_the_colour_of_their_pixel(self):
+    def test_training_rays_carry_the_color_of_their_pixel(self):
         # Rendering the analytic sphere along a sampled ray must reproduce the
-        # sampled colour; here we only check the cheaper necessary condition
-        # that the colours come from the right images.
+        # sampled color; here we only check the cheaper necessary condition
+        # that the colors come from the right images.
         views = SyntheticSpheresDataset(num_scenes=1, num_views=3, image_size=8, seed=0).load_scene(0)
-        views.images[:, 0] = 0.1  # make each view a distinct constant colour
+        views.images[:, 0] = 0.1  # make each view a distinct constant color
         views.images[:, 1] = 0.5
         views.images[:, 2] = 0.9
 
@@ -170,7 +170,7 @@ class TestRaySelection:
         rays = rays_for_full_images(views)
 
         assert rays.origins.shape == (1, 2 * 8 * 8, 3)
-        # The centre of the image looks straight along the camera's z axis.
+        # The center of the image looks straight along the camera's z axis.
         directions = rays.directions.reshape(1, 2, 8, 8, 3)
         central_direction = torch.nn.functional.normalize(directions[0, 0, 3:5, 3:5].mean(dim=(0, 1)), dim=-1)
         camera_forward = views.cameras.camera_to_world[0, 0, :3, 2]
@@ -181,7 +181,7 @@ class _OracleSphereModel(ReconstructionModel):
     """Knows the synthetic scene exactly instead of learning it.
 
     Returns a very high density inside the sphere and the dataset's surface
-    colour, so that rendering it must reproduce the dataset's images.
+    color, so that rendering it must reproduce the dataset's images.
     """
 
     def __init__(self, radius: float, base_color: Tensor) -> None:
@@ -193,10 +193,10 @@ class _OracleSphereModel(ReconstructionModel):
         return None
 
     def query_field(self, scene_encoding: Any, points: Tensor, view_directions: Tensor, level: str) -> FieldOutput:
-        distance_from_centre = points.norm(dim=-1)
-        normals = points / distance_from_centre[..., None]
+        distance_from_center = points.norm(dim=-1)
+        normals = points / distance_from_center[..., None]
         rgb = 0.6 * self.base_color + 0.4 * (0.5 + 0.5 * normals)
-        density = (distance_from_centre < self.radius).float() * 1e4
+        density = (distance_from_center < self.radius).float() * 1e4
         return FieldOutput(rgb=rgb, density=density)
 
 
@@ -219,10 +219,10 @@ def test_rendering_the_true_scene_reproduces_the_dataset_images():
 
 
 def test_a_partly_transparent_medium_matches_the_exact_integral():
-    """A uniform fog of density sigma and colour c fills depths [0.8, 1.3]; behind it is empty space.
+    """A uniform fog of density sigma and color c fills depths [0.8, 1.3]; behind it is empty space.
 
     Light passing through fog of thickness L keeps exp(-sigma * L) of its
-    intensity, so the ray's opacity is 1 - exp(-sigma * L) and its colour is
+    intensity, so the ray's opacity is 1 - exp(-sigma * L) and its color is
     c times that opacity plus the white background times the rest.
     """
     sigma, fog_end, fog_color = 2.0, 1.3, torch.tensor([0.2, 0.4, 0.6])
@@ -254,7 +254,7 @@ def test_rendered_images_do_not_depend_on_the_ray_chunk_size(smoke_config: Confi
 
 
 def test_a_speed_measured_while_the_gpu_memory_overflowed_is_refused(monkeypatch):
-    """Review B(c): some drivers move GPU memory to main memory instead of failing, and rendering crawls."""
+    """Some drivers move GPU memory to main memory instead of failing, and rendering slows to a crawl."""
     from scene_recon import profiling
 
     renderer = VolumeRenderer(_settings(16, 8))
@@ -270,7 +270,7 @@ def test_a_speed_measured_while_the_gpu_memory_overflowed_is_refused(monkeypatch
     with pytest.raises(RuntimeError, match="Lower renderer.ray_chunk_size"):
         check(reserved=25 * gb, least_free=2 * gb)  # reserved beyond the total, even if some was free at times
     with pytest.raises(RuntimeError, match="close other programs"):
-        check(reserved=6 * gb, least_free=gb // 10)  # other programs filled the rest (review F45)
+        check(reserved=6 * gb, least_free=gb // 10)  # other programs filled the rest
 
     assert check(reserved=6 * gb, least_free=15 * gb)["least_free"] == 15 * gb
     assert profiling._check_memory_fits(torch.device("cpu"), renderer, None, min_free_gpu_memory=0.02) is None
@@ -289,8 +289,9 @@ class _MergesForEvaluation(torch.nn.Module):
 
 
 def test_the_speed_measurement_restores_a_part_shared_by_two_parents(smoke_config: Config):
-    """Review F80 and F87: a part in evaluation mode under two training parents stays in evaluation mode,
-    and a part whose train() does more than set its flag is trained again through it."""
+    """A part in evaluation mode under two training parents stays in evaluation mode,
+    and a part whose train() does more than set its flag is trained again through it.
+    """
     from scene_recon import profiling
     from scene_recon.build import build_dataset
 
@@ -339,7 +340,7 @@ def _measure_speed(model, smoke_config: Config) -> None:
 def test_a_training_part_under_a_parent_in_evaluation_mode_is_split_again(
     smoke_config: Config, parent_in_evaluation_mode: str
 ):
-    """Review F90: the part's own train() runs after every parent's, so its weights end up split for training."""
+    """The part's own train() runs after every parent's, so its weights end up split for training."""
     model = build_model(smoke_config)
     first_parent, second_parent = list(model.children())[:2]
     adapter = _MergesForEvaluation()
@@ -360,7 +361,7 @@ def test_a_training_part_under_a_parent_in_evaluation_mode_is_split_again(
 
 
 class _FusesForEvaluation(torch.nn.Module):
-    """Like a convolution fused with its batch normalisation for evaluation: the fused part exists only then."""
+    """Like a convolution fused with its batch normalization for evaluation: the fused part exists only then."""
 
     def train(self, mode: bool = True):
         super().train(mode)
@@ -372,7 +373,7 @@ class _FusesForEvaluation(torch.nn.Module):
 
 
 def test_a_part_added_in_evaluation_mode_does_not_stop_the_restore(smoke_config: Config):
-    """Review F95: the parts and their modes are taken before the switch; the temporary part was never saved."""
+    """The parts and their modes are taken before the switch; the temporary part was never saved."""
     model = build_model(smoke_config)
     fusing = _FusesForEvaluation()
     model.add_module("fuses_for_test", fusing)
@@ -395,7 +396,7 @@ class _FailsToSwitch(torch.nn.Module):
 
 
 def test_a_part_that_fails_to_switch_to_evaluation_mode_leaves_the_model_as_it_was(smoke_config: Config):
-    """Review F91: the adapter switched before the failing part is split again, and the error reaches the caller."""
+    """The adapter switched before the failing part is split again, and the error reaches the caller."""
     model = build_model(smoke_config)
     adapter = _MergesForEvaluation()
     model.add_module("adapter_for_test", adapter)
@@ -412,7 +413,7 @@ def test_a_part_that_fails_to_switch_to_evaluation_mode_leaves_the_model_as_it_w
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA GPU")
 def test_the_speed_measurement_reports_gpu_memory_and_refuses_a_full_gpu(smoke_config: Config, monkeypatch):
-    """Review F45, F55, F56, F63, F69, F70, F73 and F82: through measure_rendering_speed itself, on a real GPU."""
+    """Runs measure_rendering_speed itself, on a real GPU."""
     from scene_recon import profiling
     from scene_recon.build import build_dataset
 

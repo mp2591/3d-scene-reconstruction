@@ -1,31 +1,16 @@
-"""How long a suite will take on this machine, for a few step budgets.
+"""Estimate how long a suite takes on this machine, for a few step budgets.
 
-``scene-recon estimate-time`` first times, on this machine, a training step of
-every run and the scoring of one view with each of its evaluation protocols
-(rendering and metrics, as the evaluation does them). It then multiplies
-those times by what the suite will do: how many steps each run trains, how
-often it is validated, and how many views each evaluation scores.
-``scripts/run_comparison.sh`` runs it once, after its trial, so that another
-step budget can be chosen before the real training starts.
-
-The steps are timed at the start of training, in its first phase (see
-``training.first_phase_steps``): with pixelNeRF's recipe, always two source
-views, where the later steps take one or two. The estimate errs on the long side.
-
-It also times the check of the training data that every checkpoint save
-makes (``scene_recon.provenance``): on a slow volume, looking at each of
-the split's files at every save can take hours in all.
-
-With ``parallel_runs`` above 1 in the suite file, the runs that will train
-at the same time are also timed at the same time, each in a process of its
-own, so that they share the GPU as they will.
-
-Left out: starting each run (building the model, loading its weights),
-writing the checkpoint files, and any other work sharing the GPU.
-
-``scripts/run_comparison.sh`` can also choose the step budget itself: the
-largest that finishes within a given number of hours
+``scene-recon estimate-time`` times a few training steps of every run and the
+scoring of one view per evaluation protocol, then multiplies those times by
+the work the suite will do (training steps, validations and scored views).
+``scripts/run_comparison.sh`` runs it after its trial, and can pick the
+largest step budget that fits in a given number of hours
 (``largest_budget_within``).
+
+The steps are timed in the first training phase, which always uses two
+source views, so the estimate errs on the long side. With ``parallel_runs``
+above 1, the runs that will train together are also timed together. Starting
+each run and writing checkpoint files are not included.
 """
 
 from __future__ import annotations
@@ -57,28 +42,27 @@ from scene_recon.training import Trainer
 logger = logging.getLogger(__name__)
 
 WARMUP_STEPS = 10
-"""Training steps not timed: the first ones start the loading processes and let the GPU pick its kernels."""
+"""Training steps that are not timed (they start the data loaders and let the GPU pick its kernels)."""
 
 TIMED_STEPS = 60
-"""Training steps timed; each picks its number of source views at random, as in training."""
+"""Number of timed training steps. Each picks its number of source views at random, as in training."""
 
 TIMED_SCENES = 2
 TIMED_VIEWS_PER_SCENE = 5
 """Views scored and timed per evaluation protocol, after one untimed view."""
 
 TOGETHER_TIMEOUT_SECONDS = 1800
-"""How long runs timed at the same time wait for each other to be ready, before giving up."""
+"""How long runs timed together wait for each other before giving up."""
 
 
 def estimate_time(
     suite: Suite, budgets: Sequence[int], first_scenes: int | None, first_target_views: int | None
 ) -> tuple[str, list[Estimate]]:
-    """Time every run of the suite on this machine, then estimate the hours for each step budget.
+    """Time every run of the suite on this machine and estimate the hours for each step budget.
 
-    ``first_scenes`` and ``first_target_views`` say what the suite is scored
-    on first, before it is scored as its evaluation settings say (``None``:
-    as they say, at once). Returns a table of the estimates, as text, and the
-    estimates.
+    ``first_scenes`` and ``first_target_views`` describe a first, smaller scoring
+    of the suite (``None`` means the evaluation settings are used right away).
+    Returns the estimates as a text table and as a list.
     """
     speeds, runs_at_once = measure_speeds(suite)
     first_config = next(iter(suite.runs.values()))
@@ -91,11 +75,7 @@ def estimate_time(
 
 
 def largest_budget_within(estimates: Sequence[Estimate], hours: float) -> int | None:
-    """The largest step budget whose first report is done within ``hours``; ``None`` if none is.
-
-    The first report: every run trained, scored first (see ``estimate_time``;
-    without a first scoring, as its evaluation settings say) and profiled.
-    """
+    """Return the largest step budget whose first report finishes within ``hours``, or ``None``."""
     return max((estimate.steps for estimate in estimates if estimate.first_scores <= hours), default=None)
 
 
@@ -106,13 +86,12 @@ def save_estimates(estimates: Sequence[Estimate], path: Path) -> None:
 
 
 def load_estimates(path: Path) -> list[Estimate]:
-    """The estimates that ``save_estimates`` wrote.
+    """Read the estimates written by ``save_estimates``.
 
     Raises:
-        ValueError: If an estimate's values cannot be used: each must have a
-            whole number of steps above 0 and two finite hours of 0 or more.
-            A file that is not such a list at all raises other errors
-            (``OSError``, ``json.JSONDecodeError``, ``TypeError``).
+        ValueError: If an estimate has unusable values (each needs a whole number
+            of steps above 0 and two finite, non-negative hours). Other malformed
+            files raise ``OSError``, ``json.JSONDecodeError`` or ``TypeError``.
     """
     estimates = [Estimate(**estimate) for estimate in json.loads(path.read_text(encoding="utf-8"))]
     for estimate in estimates:
@@ -141,17 +120,17 @@ class Speed:
     """Scoring one view, by the source views of the evaluation protocol."""
 
     def scoring(self, source_views: Sequence[int]) -> float:
-        """Seconds per view with these source views; the first protocol's for source views that were not timed."""
+        """Return the seconds per view for these source views (the first protocol's if they were not timed)."""
         return self.seconds_per_view.get(tuple(source_views), next(iter(self.seconds_per_view.values())))
 
 
 def measure_speeds(suite: Suite) -> tuple[dict[str, Speed], int]:
-    """Time every run as the suite will execute them. Returns the speeds and how many runs were timed at once.
+    """Time every run the way the suite will run them.
 
-    With ``parallel_runs`` above 1, the runs that will train at the same time
-    are timed at the same time. If that fails, every run is timed alone, and
-    the estimate counts them one after another: unless sharing the GPU is
-    slower than taking turns on it, that errs on the long side.
+    Returns the speeds and the number of runs timed at once. With
+    ``parallel_runs`` above 1, runs that will train together are timed together.
+    If that fails, every run is timed alone and the estimate counts them one
+    after another.
     """
     if suite.parallel_runs > 1 and len(suite.runs) > 1:
         try:
@@ -166,10 +145,10 @@ def measure_speeds(suite: Suite) -> tuple[dict[str, Speed], int]:
 
 
 def _measure_together(suite: Suite) -> dict[str, Speed]:
-    """Time the runs ``suite.parallel_runs`` at a time in suite order, each in a process of its own.
+    """Time the runs ``suite.parallel_runs`` at a time, each in its own process.
 
-    The runs of a group start each timing (training, then scoring) together.
-    Raises ``RuntimeError`` if any of them fails.
+    The runs in a group start each timing together. Raises ``RuntimeError`` if
+    any of them fails.
     """
     # A new interpreter for each run: CUDA cannot be used in a forked copy of a process that has used it.
     context = multiprocessing.get_context("spawn")
@@ -211,7 +190,7 @@ def _measure_in_own_process(
     together: multiprocessing.synchronize.Barrier,
     results: multiprocessing.connection.Connection,
 ) -> None:
-    """Time one run, in a process started by ``_measure_together``. Sends its ``Speed``, or the error as text."""
+    """Time one run in a process started by ``_measure_together`` and send back its ``Speed`` or the error."""
     logging.basicConfig(level=logging.INFO, format=f"%(asctime)s | {config.experiment.run_name} | %(message)s")
     try:
         speed = measure_speed(config, together)
@@ -225,18 +204,17 @@ def _measure_in_own_process(
 
 
 def measure_speed(config: Config, together: multiprocessing.synchronize.Barrier | None = None) -> Speed:
-    """Time a few training steps and scored views of a run, on its device.
+    """Time a few training steps and scored views of a run on its device.
 
-    The run's own folder is never touched: the model is built afresh in a
-    temporary folder, trained in memory and thrown away. ``together``, if
-    given, is shared with the runs timed at the same time: each timing starts
-    once all of them are ready for it.
+    The model is built in a temporary folder, trained in memory and thrown away,
+    so the run's own folder is not touched. If ``together`` is given, each timing
+    starts once all runs timed together are ready.
     """
     with tempfile.TemporaryDirectory() as folder, configured_float32_matmul_precision(config):
         raw = config.raw
         training = dict(raw["training"])
         if training["first_phase_steps"] > 0:
-            # Every timed step in the first phase, whose two source views cost the most.
+            # Time steps of the first phase, which use two source views and are the slowest.
             training["first_phase_steps"] = max(training["first_phase_steps"], WARMUP_STEPS + TIMED_STEPS)
         trainer = Trainer(
             parse_config({**raw, "experiment": {**raw["experiment"], "output_dir": folder}, "training": training})
@@ -269,40 +247,40 @@ def measure_speed(config: Config, together: multiprocessing.synchronize.Barrier 
 
 
 def _wait_for_the_others(together: multiprocessing.synchronize.Barrier | None) -> None:
-    """Wait until every run timed at the same time is ready for the next timing (at once when timed alone)."""
+    """Wait until all runs timed together are ready for the next timing."""
     if together is not None:
         together.wait(timeout=TOGETHER_TIMEOUT_SECONDS)
 
 
 @dataclass(frozen=True)
 class Saving:
-    """The check of the training data that every checkpoint save makes (its fingerprint)."""
+    """Time of the training data check that every checkpoint save makes (its fingerprint)."""
 
     first_seconds: float
-    """The first save in a process: reads and hashes every file of the training split."""
+    """First save in a process, which reads and hashes every file of the training split."""
 
     seconds_per_save: float
-    """Every later save: looks at the size and time of change of every file again."""
+    """Every later save, which checks the size and modification time of every file again."""
 
     test_first_seconds: float
-    """The test split's first fingerprint in a process, which its evaluations and profiles record."""
+    """First fingerprint of the test split in a process (recorded by evaluations and profiles)."""
 
     test_later_seconds: float
-    """Every later fingerprint of the test split: looks at the size and time of change of every file again."""
+    """Every later fingerprint of the test split."""
 
 
 def checks_of_test_data_per_command(num_runs: int) -> int:
-    """How many times one suite command fingerprints the test split, at most.
+    """Return the maximum number of times one suite command fingerprints the test split.
 
-    Each run's own stages check it up to 3 times, and the report, written
-    again after every run, checks every run up to twice. Counted on the code;
-    ``tests/test_time_estimate.py`` keeps the count honest.
+    Each run's stages check it up to 3 times, and the report, which is rewritten
+    after every run, checks every run up to twice. ``tests/test_time_estimate.py``
+    checks this count against the code.
     """
     return 3 * num_runs + 2 * num_runs**2
 
 
 def measure_saving(config: Config) -> Saving:
-    """Time the first and a later fingerprint of the run's training split, and of its test split."""
+    """Time the first and a later fingerprint of the run's training and test splits."""
     seconds = []
     for split in ("train", "test"):
         scenes = build_dataset(config, split)
@@ -339,14 +317,14 @@ class Estimate:
 
     steps: int
     first_scores: float
-    """Every run trained, profiled and scored first (without a first scoring, as the evaluation settings say)."""
+    """Hours until every run is trained, profiled and scored for the first time."""
 
     all_scores: float
-    """Also scored as the evaluation settings say: the final report."""
+    """Hours until every run is also scored with its full evaluation settings (the final report)."""
 
 
 class _Datasets:
-    """Each split's scenes, and the number of views of each, read once however many runs and budgets ask."""
+    """Scenes of each split and their numbers of views, read only once."""
 
     def __init__(self) -> None:
         self._loaded: dict[tuple[str, str], SceneDataset] = {}
@@ -359,7 +337,7 @@ class _Datasets:
         return self._loaded[key]
 
     def view_counts(self, config: Config, split: str, num_scenes: int | None) -> list[int]:
-        """The number of views of each of the first ``num_scenes`` scenes of a split; ``None`` means every scene."""
+        """Return the number of views of each of the first ``num_scenes`` scenes of a split (``None`` = all)."""
         key = (json.dumps(config.raw["data"], sort_keys=True, default=str), split, num_scenes)
         if key not in self._view_counts:
             self._view_counts[key] = _view_counts(self.get(config, split), num_scenes)
@@ -375,20 +353,15 @@ def plan_hours(
     first_target_views: int | None,
     runs_at_once: int,
 ) -> list[Estimate]:
-    """The estimate for each step budget, from the speed of every run (by its key in the suite).
+    """Estimate the hours for each step budget from the speed of every run.
 
-    Every run trains from step 0. Validation is timed as the evaluation
-    protocol with the same source views, profiling as the first protocol.
-    ``runs_at_once`` runs train and are scored at the same time, as they were
-    timed; each group of them lasts as long as its slowest run. Profiling is
-    counted one run at a time, as the suite does it. Each suite command
-    (scored first, then as the evaluation settings say) is a process of its
-    own, so each pays for the first fingerprint of the training split
-    (checked before anything runs, also when training is finished) and of
-    the test split, and checks the test split again (see
-    ``checks_of_test_data_per_command``). A run whose first scoring has its
-    evaluation settings already is not scored again, as the suite keeps that
-    evaluation (see ``scored_again``).
+    Every run trains from step 0. Validation is timed like the evaluation
+    protocol with the same source views, and profiling like the first protocol.
+    ``runs_at_once`` runs train and are scored together, and each group takes as
+    long as its slowest run. Profiling is counted one run at a time. Each suite
+    command runs in its own process, so it pays for the first fingerprint of the
+    training and test splits. A run whose first scoring already uses its own
+    evaluation settings is not scored again (see ``scored_again``).
     """
     datasets = _Datasets()
     command = saving.first_seconds if "train" in suite.stages else 0.0
@@ -417,11 +390,11 @@ def plan_hours(
 
 
 def scored_again(config: Config, first_scenes: int | None, first_target_views: int | None) -> bool:
-    """Whether a run first scored on ``first_scenes`` and ``first_target_views`` is scored again for the report.
+    """Return whether a run first scored on ``first_scenes`` and ``first_target_views`` is scored again.
 
-    The suite keeps an evaluation made with the run's own evaluation
-    settings, so a first scoring that sets them to what they already are is
-    the final one. ``None`` keeps a setting as it is.
+    The suite keeps an evaluation made with the run's own evaluation settings, so
+    if the first scoring already uses them, it is the final one. ``None`` keeps a
+    setting as it is.
     """
     evaluation = config.evaluation
     return (first_scenes is not None and first_scenes != evaluation.num_scenes) or (
@@ -430,10 +403,10 @@ def scored_again(config: Config, first_scenes: int | None, first_target_views: i
 
 
 def _elapsed(seconds: Sequence[float], runs_at_once: int) -> float:
-    """How long runs that take ``seconds`` each take in all, started ``runs_at_once`` at a time in suite order.
+    """Return how long runs taking ``seconds`` each take in total, ``runs_at_once`` at a time.
 
-    Each group lasts as long as its slowest run. The suite starts the next run
-    as soon as any one ends, so this errs on the long side.
+    Each group takes as long as its slowest run. The suite actually starts the
+    next run as soon as any run ends, so this errs on the long side.
     """
     return sum(max(seconds[start : start + runs_at_once]) for start in range(0, len(seconds), runs_at_once))
 
@@ -453,9 +426,9 @@ def _run_seconds(
     num_target_views: int | None,
     datasets: _Datasets,
 ) -> float:
-    """One run's stages, training from step ``start``.
+    """Return how long one run's stages take, training from step ``start``.
 
-    ``num_scenes`` and ``num_target_views``, if given, replace the evaluation's own.
+    ``num_scenes`` and ``num_target_views``, if given, replace the evaluation settings.
     """
     seconds = 0.0
     if "train" in stages and config.training.num_steps > start:
@@ -481,18 +454,18 @@ def _run_seconds(
 
 
 def _views(scenes: SceneDataset, source_views: Sequence[int], num_scenes: int | None, per_scene: int | None) -> int:
-    """How many views an evaluation scores; ``None`` means every scene, or every view that is not a source view."""
+    """Return how many views an evaluation scores (``None`` = every scene or every non-source view)."""
     return _scored_views(_view_counts(scenes, num_scenes), source_views, per_scene)
 
 
 def _view_counts(scenes: SceneDataset, num_scenes: int | None) -> list[int]:
-    """The number of views of each of the first ``num_scenes`` scenes; ``None`` means every scene."""
+    """Return the number of views of each of the first ``num_scenes`` scenes (``None`` = all)."""
     count = len(scenes) if num_scenes is None else min(num_scenes, len(scenes))
     return [scenes.num_views(index) for index in range(count)]
 
 
 def _scored_views(view_counts: Sequence[int], source_views: Sequence[int], per_scene: int | None) -> int:
-    """How many views an evaluation scores, scene by scene as the evaluator picks them (scenes may differ in views)."""
+    """Return how many views an evaluation scores, counted scene by scene."""
     return sum(len(choose_target_views(num_views, source_views, per_scene)) for num_views in view_counts)
 
 
@@ -505,7 +478,7 @@ def format_estimates(
     device: str,
     runs_at_once: int,
 ) -> str:
-    """The measured speeds and the estimates, as lines of plain text."""
+    """Format the measured speeds and the estimates as plain text lines."""
     timed = "one run at a time" if runs_at_once == 1 else f"{runs_at_once} runs at the same time, as they will train"
     lines = [f"Measured on this machine ({device}), {timed}:"]
     for key, speed in speeds.items():

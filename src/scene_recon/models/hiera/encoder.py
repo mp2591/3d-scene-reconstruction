@@ -9,7 +9,7 @@ token attends only to the tokens of its own mask unit (an 8x8-token, i.e.
 Between stages the token grid halves in height and width (by max-pooling the
 queries) while each token doubles its number of channels. Hiera-T was
 pretrained as a masked autoencoder on ImageNet: 60% of the mask units of each
-photo were hidden and the network learnt to fill them in.
+photo were hidden and the network learned to fill them in.
 
 This file re-implements the Hiera encoder with the module names of the
 official code (``facebookresearch/hiera``, which ``timm`` also uses), so
@@ -21,8 +21,7 @@ adapter. The fourth stage holds half of Hiera-T's weights and its most
 abstract, whole-image features; on a 128x128 photo its grid is only 4x4.
 
 Listing three ``stage_depths`` instead of four builds only the first three
-stages (stacked to 672 channels): the encoder of the first Hiera runs,
-kept for comparison.
+stages (stacked to 672 channels).
 """
 
 from __future__ import annotations
@@ -237,7 +236,7 @@ class HieraBackbone(nn.Module):
     def forward(self, images: Tensor) -> list[Tensor]:
         """
         Args:
-            images: Normalised images of shape (N, 3, H, W); H and W multiples of 32.
+            images: Normalized images of shape (N, 3, H, W); H and W multiples of 32.
 
         Returns:
             The outputs of the stages, for Hiera-T of shapes (N, 96, H/4, W/4),
@@ -257,7 +256,7 @@ class HieraBackbone(nn.Module):
         return outputs
 
     def _position_embedding(self, grid: tuple[int, int]) -> Tensor:
-        """The learnt position embedding, resized from the pretraining grid if needed."""
+        """The learned position embedding, resized from the pretraining grid if needed."""
         if grid == (self.pretrain_grid, self.pretrain_grid):
             return self.pos_embed
         embedding = self.pos_embed.reshape(1, self.pretrain_grid, self.pretrain_grid, -1).permute(0, 3, 1, 2)
@@ -273,14 +272,14 @@ class HieraEncoder(nn.Module):
     width. Image height and width must be multiples of 32 (128x128
     ShapeNet-SRN images give a 32x32 feature map).
 
-    Parameters are split for the optimiser: ``backbone`` holds the pretrained
+    Parameters are split for the optimizer: ``backbone`` holds the pretrained
     Hiera weights, ``adapter`` the 1x1 convolution that is trained from scratch.
     """
 
     feature_offset = 1.5
     """Pixels by which the feature grid sits up and to the left of an even tiling of the image.
 
-    The patch embedding (7x7 convolution, stride 4, padding 3) centres token j
+    The patch embedding (7x7 convolution, stride 4, padding 3) centers token j
     on pixel 4j, at image coordinate 4j + 0.5, where an even tiling would put
     it at 4j + 2. The later stages pool 2x2 blocks of tokens and are resized
     back onto this grid, so the fused map keeps it. Feature lookups pass this
@@ -306,7 +305,7 @@ class HieraEncoder(nn.Module):
                 that leaving it out of a config cannot start from random weights
                 by accident.
             num_features: Channels of the output feature map.
-            input_normalization: How images are normalised first. The official
+            input_normalization: How images are normalized first. The official
                 Hiera weights expect ``"imagenet"``.
             embed_dim: Channels of the first stage (96 for Hiera-T).
             num_heads: Attention heads of the first stage (1 for Hiera-T);
@@ -425,7 +424,7 @@ def _max_pool_tokens(x: Tensor, stride: int) -> Tensor:
 
 
 def _init_weights(module: nn.Module) -> None:
-    """The initialisation of the official code, used when no checkpoint is loaded."""
+    """The initialization of the official code, used when no checkpoint is loaded."""
     if isinstance(module, (nn.Linear, nn.Conv2d)):
         nn.init.trunc_normal_(module.weight, std=0.02)
         if isinstance(module, nn.Linear) and module.bias is not None:
@@ -450,12 +449,12 @@ def load_hiera_weights(backbone: HieraBackbone, path: str | Path) -> None:
 
     With all four stages built, a file with more blocks than the backbone is
     refused: no Hiera has a fifth stage, so its fourth stage is longer than
-    configured. With three stages, weights with a longer third stage (Hiera-S has 11 blocks there, Hiera-T
-    7) have the same first ten blocks and would load as a truncated network,
-    so the file must also show where its third stage ends: either it stops
-    after the backbone's last block, or the next block's attention has the
-    width of the fourth stage. Anything else is refused; see
-    ``_check_third_stage_ends_with_the_backbone``.
+    configured. With three stages, weights with a longer third stage (Hiera-S
+    has 11 blocks there, Hiera-T 7) have the same first ten blocks and would
+    load as a truncated network, so the file must also show where its third
+    stage ends: either it stops after the backbone's last block, or the next
+    block's attention has the width of the fourth stage. Anything else is
+    refused; see ``_check_third_stage_ends_with_the_backbone``.
 
     Raises:
         ConfigError: If the file is missing or does not fit the backbone.

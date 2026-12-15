@@ -40,7 +40,7 @@ class TestSRNDataset:
 
         assert torch.allclose(scene.cameras.intrinsics[0, 0, 0], torch.tensor([131.25 / 2, 0.0, 4.0]))
 
-    def test_integer_pixel_centres_shift_the_principal_point_by_half_a_pixel(self, tmp_path: Path):
+    def test_integer_pixel_centers_shift_the_principal_point_by_half_a_pixel(self, tmp_path: Path):
         # Calibrated at 16x16, stored at 8x8: the shift is applied before scaling.
         write_srn_scene(tmp_path / "scene_a", num_views=1, image_size=8, calibrated_size=16)
 
@@ -52,7 +52,7 @@ class TestSRNDataset:
         ("pixel_centers", "expected_direction"),
         [("integer", [0.0, 0.0, 1.0]), ("half_integer", [0.00380947, 0.00380947, 0.99998546])],
     )
-    def test_ray_through_the_central_pixel_matches_the_review_example(
+    def test_ray_through_the_central_pixel_matches_the_original_code(
         self, tmp_path: Path, pixel_centers: str, expected_direction: list[float]
     ):
         """f = 131.25, cx = cy = 64 at 128x128 (the SRN Cars intrinsics), camera at the origin.
@@ -77,7 +77,7 @@ class TestSRNDataset:
             SRNDataset(str(tmp_path), near=0.8, far=1.8, pixel_centers="corner")
 
     def test_integer_convention_on_resized_images_keeps_continuous_scaling(self, tmp_path: Path):
-        """Calibrated at 128 (f = 131.25, cx = cy = 64), stored at 64x64: the review example.
+        """Calibrated at 128 (f = 131.25, cx = cy = 64), stored at 64x64.
 
         The loader scales the shifted principal point, (64 + 0.5) * 0.5 = 32.25.
         pixelNeRF would use 64 * 0.5 + 0.5 = 32.5, so the ray through pixel
@@ -112,7 +112,7 @@ class TestSyntheticSpheres:
         scene = SyntheticSpheresDataset(num_scenes=1, num_views=2, image_size=32, seed=0).load_scene(0)
 
         corner_pixel = scene.images[0, 0, :, 0, 0]
-        centre_pixel = scene.images[0, 0, :, 16, 16]
+        center_pixel = scene.images[0, 0, :, 16, 16]
         assert torch.equal(corner_pixel, torch.ones(3))
-        assert not torch.equal(centre_pixel, torch.ones(3))
+        assert not torch.equal(center_pixel, torch.ones(3))
         assert scene.images.min() >= 0 and scene.images.max() <= 1

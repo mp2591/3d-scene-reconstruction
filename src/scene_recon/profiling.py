@@ -1,7 +1,6 @@
-"""Measuring the computational cost of a model: parameter counts and rendering speed.
+"""Measure the cost of a model: parameter counts and rendering speed.
 
-The third cost figure of the proposal, training GPU hours, is recorded by the
-trainer itself (see ``TrainingProgress.training_seconds``).
+Training time is recorded by the trainer (``TrainingProgress.training_seconds``).
 """
 
 from __future__ import annotations
@@ -41,38 +40,34 @@ def measure_rendering_speed(
 ) -> dict[str, float]:
     """Time full-frame rendering of one scene.
 
-    Encoding the source views and rendering a frame are timed separately,
-    because an interactive viewer encodes a scene once and then renders many
-    frames from it.
+    Encoding the source views and rendering a frame are timed separately, since
+    a viewer encodes a scene once and then renders many frames from it.
 
     Args:
-        model: The model to profile, already on the device to measure on.
-        renderer: The renderer, whose sample counts determine the cost per ray.
+        model: The model, already on the device to measure on.
+        renderer: The renderer. Its sample counts set the cost per ray.
         source_views: One scene (B = 1) with the views the model is conditioned on.
-        target_view: The same scene with exactly one view; its camera and
-            image size define the frame that is rendered repeatedly.
+        target_view: The same scene with exactly one view, which sets the camera
+            and image size of the rendered frame.
         num_frames: Number of timed frames to average over.
-        num_warmup_frames: Untimed frames rendered first, so that one-off
-            costs (memory allocation, CUDA kernel selection) are not counted.
-        min_free_gpu_memory: Share of the GPU's memory that must stay free
-            at every reading (``profiling.min_free_gpu_memory``).
+        num_warmup_frames: Untimed frames rendered first, so one-time costs
+            (memory allocation, CUDA kernel selection) are not counted.
+        min_free_gpu_memory: Fraction of GPU memory that must stay free
+            (``profiling.min_free_gpu_memory``).
 
     Returns:
-        ``encode_seconds``, ``seconds_per_frame``, ``frames_per_second``, and,
-        in GB (``None`` on the CPU): ``peak_memory_allocated_gb``, the most
-        memory held by tensors while rendering; ``peak_memory_reserved_gb``,
-        the most PyTorch held from the driver, including memory kept for
-        reuse; and ``least_free_memory_gb``, the least the driver had left
-        at a reading: after each frame was queued, and once all had run.
+        A dict with ``encode_seconds``, ``seconds_per_frame``,
+        ``frames_per_second`` and three memory values in GB (``None`` on a CPU):
+        ``peak_memory_allocated_gb`` (peak memory used by tensors),
+        ``peak_memory_reserved_gb`` (peak memory reserved by PyTorch) and
+        ``least_free_memory_gb`` (the lowest free memory the driver reported).
 
     Raises:
-        RuntimeError: If rendering filled the GPU's memory. Some drivers (on
-            Windows) then move memory to the computer's main memory instead
-            of failing, which makes rendering several times slower, so the
-            measured speed would be wrong.
+        RuntimeError: If rendering filled the GPU memory. Some drivers then move
+            memory to main memory, which would make the measured speed wrong.
     """
     modes = {module: module.training for module in model.modules()}  # a part may be frozen in eval mode
-    order = _parents_first(model)  # taken now: in evaluation mode, a part may add temporary parts of its own
+    order = _parents_first(model)  # collected now, because in eval mode a part may add temporary submodules
     try:
         model.eval()  # inside the try: if a part fails to switch, the parts already switched are restored
         device = source_views.images.device
@@ -83,15 +78,12 @@ def measure_rendering_speed(
         _wait_for_gpu(device)
         encode_seconds = time.perf_counter() - start
 
-        # The driver's free memory is read after each frame is queued (a
-        # fraction of a millisecond) and once all frames have run. PyTorch
-        # takes memory when work is queued, so these readings see what it
-        # holds; memory another program takes and releases between two
+        # The free memory is read after each frame is queued and once all frames
+        # have run. Memory that another program uses only briefly between two
         # readings is missed.
         _start_counting_memory(device)
         least_free = None
-        # Random sample positions, as evaluation draws them, so that the time
-        # to draw them is counted too; which numbers they are does not matter.
+        # Draw random sample positions as evaluation does, so that their cost is timed too.
         generator = torch.Generator().manual_seed(0)
         for _ in range(num_warmup_frames):
             renderer.render_images(model, scene_encoding, target_view, generator)
@@ -118,15 +110,12 @@ def measure_rendering_speed(
 
 
 def _restore_modes(order: list[nn.Module], modes: dict[nn.Module, bool]) -> None:
-    """Put every part of a model back into the training or evaluation mode it had.
+    """Put every part of the model back into its previous train or eval mode.
 
-    Each part is switched through its own ``train()``, so that a part whose
-    ``train()`` does more than set its flag (an adapter that merges its
-    weights for evaluation and splits them for training) is left in a
-    consistent state. ``train()`` also switches every part below, so parents
-    go first: ``order`` lists each part after every part that contains it
-    (``_parents_first``), including a part shared by two parents. Both
-    ``order`` and ``modes`` are taken before the model leaves its modes.
+    Each part is switched with its own ``train()``, since some parts do more than
+    set a flag (for example an adapter that merges its weights for evaluation).
+    Parents are switched first (``order`` comes from ``_parents_first``), because
+    ``train()`` also switches every child.
     """
     for module in order:
         if module.training != modes[module]:
@@ -136,7 +125,7 @@ def _restore_modes(order: list[nn.Module], modes: dict[nn.Module, bool]) -> None
 
 
 def _parents_first(model: nn.Module) -> list[nn.Module]:
-    """Every part of the model, each one listed after all parts that contain it."""
+    """Return every part of the model, each listed after all parts that contain it."""
     finished: list[nn.Module] = []
     visited: set[nn.Module] = set()
 
@@ -152,14 +141,14 @@ def _parents_first(model: nn.Module) -> list[nn.Module]:
 
 
 def _start_counting_memory(device: torch.device) -> None:
-    """Release memory PyTorch keeps for reuse, so that the peaks count rendering alone."""
+    """Release cached memory so that the memory peaks only count rendering."""
     if device.type == "cuda":
         torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats(device)
 
 
 def _least(least: int | None, value: int | None) -> int | None:
-    """The smaller of two memory readings; ``None`` stands for no reading (on the CPU, or before the first)."""
+    """Return the smaller of two memory readings. ``None`` means no reading."""
     if least is None:
         return value
     if value is None:
@@ -170,11 +159,11 @@ def _least(least: int | None, value: int | None) -> int | None:
 def _check_memory_fits(
     device: torch.device, renderer: VolumeRenderer, least_free: int, min_free_gpu_memory: float
 ) -> dict[str, int] | None:
-    """The GPU memory of the rendered frames, after checking that they fitted on the GPU.
+    """Check that the rendered frames fit on the GPU and return the memory statistics.
 
     Returns:
-        ``gpu_memory(device)`` with ``least_free``, the least free memory
-        at a reading, in bytes; ``None`` on the CPU.
+        ``gpu_memory(device)`` plus ``least_free``, the lowest free memory at a
+        reading, in bytes. ``None`` on a CPU.
     """
     if device.type != "cuda":
         return None
@@ -192,11 +181,10 @@ def _check_memory_fits(
 
 
 def gpu_memory(device: torch.device) -> dict[str, int]:
-    """In bytes: the most memory PyTorch held on a GPU since it was last reset, and the GPU's memory.
+    """Return the peak GPU memory PyTorch used since the last reset, and the total, in bytes.
 
-    * ``allocated``: the peak held by tensors;
-    * ``reserved``: the peak PyTorch held from the driver, including memory
-      kept for reuse;
+    * ``allocated``: peak memory used by tensors;
+    * ``reserved``: peak memory reserved by PyTorch, including its cache;
     * ``total``: the GPU's memory.
     """
     return {
@@ -207,7 +195,7 @@ def gpu_memory(device: torch.device) -> dict[str, int]:
 
 
 def free_gpu_memory(device: torch.device) -> int | None:
-    """What the driver reports as free on a GPU now, in bytes, after other programs and PyTorch; ``None`` on the CPU."""
+    """Return the free memory the driver reports for a GPU, in bytes, or ``None`` on a CPU."""
     return torch.cuda.mem_get_info(device)[0] if device.type == "cuda" else None
 
 

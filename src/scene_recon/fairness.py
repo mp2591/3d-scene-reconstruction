@@ -1,22 +1,14 @@
-"""Keeping a comparison between runs fair.
+"""Rules that keep a comparison between runs fair.
 
-Two kinds of settings are treated differently:
+Measurement settings (evaluation, validation, profiling, the validation and
+test data, ``renderer.ray_chunk_size`` and
+``experiment.float32_matmul_precision``) decide how a run is scored, so all
+runs of a suite must use the same values (``check_identical_measurement``).
+All other settings may differ. ``differing_settings`` lists them, and the
+suite report shows that list.
 
-* Measurement settings define how a run is scored: the evaluation protocol,
-  validation, profiling, the validation and test data, and two settings on
-  which the measured rendering speed depends: the number of rays rendered at
-  once (``renderer.ray_chunk_size``) and the precision of float32 matrix
-  products (``experiment.float32_matmul_precision``). If they differed, the runs' numbers would not be
-  comparable at all, so every run of a suite must use the same ones.
-  ``check_identical_measurement`` enforces this.
-
-* Every other setting may differ between runs; that is what an experiment
-  varies (the model, an encoder's learning rate, a renderer ablation...).
-  ``differing_settings`` lists them, and the suite report shows the list, so
-  a reader sees exactly what was varied and that everything else was held fixed.
-
-The training data itself is identical for runs that share the settings in
-``TRAINING_DATA_SETTINGS`` (see ``scene_recon.data.schedule``).
+Runs that share the ``TRAINING_DATA_SETTINGS`` get identical training data
+(see ``scene_recon.data.schedule``).
 """
 
 from __future__ import annotations
@@ -84,7 +76,7 @@ def check_identical_measurement(configs: Mapping[str, Config]) -> None:
 
 
 def differing_settings(configs: Mapping[str, Config]) -> dict[str, dict[str, Any]]:
-    """Every setting whose value is not the same for all runs.
+    """Return every setting whose value differs between runs.
 
     Returns:
         Dotted setting name -> run name -> value, in config order. A run
@@ -106,10 +98,10 @@ def differing_settings(configs: Mapping[str, Config]) -> dict[str, dict[str, Any
 
 
 def trained_on_identical_data(differences: Mapping[str, Any]) -> bool:
-    """Whether none of the differing settings changes the training data."""
+    """Return whether none of the differing settings changes the training data."""
     return not any(setting_in_sections(setting, TRAINING_DATA_SETTINGS) for setting in differences)
 
 
 def format_value(value: Any) -> str:
-    """A compact, readable form of a setting's value."""
+    """Format a setting's value compactly for the report."""
     return value if isinstance(value, str) else json.dumps(value)

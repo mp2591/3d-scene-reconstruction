@@ -13,8 +13,7 @@ experiment:
   run_name: hiera_transformer_smoke_test
 
 # Smaller and faster for a laptop test (these override models/hiera_transformer.yaml).
-# The encoder keeps the Hiera-T shape but starts from random weights
-# (weights: null), so this checks that the model trains, not how well.
+# The encoder keeps the Hiera-T shape but starts from random weights (weights: null).
 model:
   encoder:
     weights: null

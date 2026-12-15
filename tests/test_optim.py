@@ -117,7 +117,7 @@ def test_override_of_an_unsupported_setting_is_rejected():
         build_optimizer_and_scheduler(_ThreeGroupModel(), settings)
 
 
-def test_parameters_missing_from_every_group_stop_the_optimiser_from_being_built():
+def test_parameters_missing_from_every_group_stop_the_optimizer_from_being_built():
     class ForgetsTheDecoder(_ThreeGroupModel):
         def parameter_groups(self) -> list[ParameterGroup]:
             return super().parameter_groups()[:2]

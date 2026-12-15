@@ -94,7 +94,7 @@ def test_durations_and_parameter_counts_are_formatted_for_reading():
 
 
 
-# ---------------------------------------------------------------- paired comparisons (R3)
+# ---------------------------------------------------------------- paired comparisons
 
 
 def _seeded_group(name: str, scores_per_seed: dict[int, float | None], seeds: list[int]) -> GroupResult:
@@ -114,7 +114,7 @@ def _seeded_group(name: str, scores_per_seed: dict[int, float | None], seeds: li
 
 
 def test_an_identical_model_with_an_unfinished_seed_gets_no_verdict():
-    """The review's example: identical scores on the shared seed, the candidate's second seed not done."""
+    """Identical scores on the shared seed, while the candidate's second seed is not finished."""
     reference = _seeded_group("reference", {0: 20.0, 1: 40.0}, seeds=[0, 1])
     candidate = _seeded_group("candidate", {0: 20.0, 1: None}, seeds=[0, 1])
 
@@ -156,7 +156,7 @@ def test_the_first_run_stays_the_reference_even_without_results():
     assert "Paired comparison with baseline" in section and "Not available yet" in section
 
 
-# ---------------------------------------------------------------- starting weights (review B(b))
+# ---------------------------------------------------------------- starting weights
 
 
 def _started_from(group: GroupResult, sha256: str) -> GroupResult:
@@ -184,7 +184,6 @@ def test_the_report_lists_the_pretrained_weights_without_a_warning_when_they_agr
 
 
 def test_the_pretrained_weights_are_listed_even_when_every_setting_is_identical():
-    """Review F47."""
     runs = [_started_from(_group("first", {}), "1" * 64), _started_from(_group("second", {}), "1" * 64)]
 
     text = "\n".join(_differences_section(runs, {}, multiple_seeds=False))
@@ -193,8 +192,7 @@ def test_the_pretrained_weights_are_listed_even_when_every_setting_is_identical(
     assert "| pretrained weights recorded in the checkpoint | `encoder: hiera.pth 111111111111` |" in text
 
 
-def test_seeds_of_one_run_that_started_from_different_weights_are_labelled():
-    """Review F47."""
+def test_seeds_of_one_run_that_started_from_different_weights_are_labeled():
     run = _group("hiera_mlp", {}, {})
     for replicate, sha256 in zip(run.replicates, ["1" * 64, "2" * 64]):
         replicate.starting_weights = {"encoder": {"source": "weights/hiera.pth", "sha256": sha256}}
@@ -205,7 +203,7 @@ def test_seeds_of_one_run_that_started_from_different_weights_are_labelled():
     assert "seed 0: `encoder: hiera.pth 111111111111`; seed 1: `encoder: hiera.pth 222222222222`" in text
 
 
-# ---------------------------------------------------------------- evaluation software (review F46)
+# ---------------------------------------------------------------- evaluation software
 
 
 def _software_record(**packages: str) -> dict:
@@ -243,7 +241,7 @@ def test_the_report_lists_what_differs_between_the_runs_software():
 
 @pytest.mark.parametrize("name", ["device", "python", "cuda", "device-type"])
 def test_a_package_named_like_a_record_field_is_compared_as_a_package(name: str):
-    """Review F74: a package called ``device`` neither hides nor replaces the device."""
+    """A package called ``device`` must not hide or replace the device field."""
     runs = [_evaluated_with("first", "0.1.4"), _evaluated_with("second", "0.1.4", **{name: "0.1"})]
     first, second = _evaluations(runs)
 
@@ -258,11 +256,11 @@ def test_a_package_named_like_a_record_field_is_compared_as_a_package(name: str)
 @pytest.mark.parametrize(
     "change",
     [
-        lambda record: record["packages"].update({"": "1"}),  # review F78
-        lambda record: record["packages"].update({"Torch": "1"}),  # not a normalised name
+        lambda record: record["packages"].update({"": "1"}),
+        lambda record: record["packages"].update({"Torch": "1"}),  # not a normalized name
         lambda record: record["packages"].update(torch=""),
         lambda record: record["packages"].update(torch=["2.8"]),
-        lambda record: record["packages"].update(torch="\n"),  # review F83
+        lambda record: record["packages"].update(torch="\n"),
         lambda record: record["packages"].update(torch="2.8 beta"),
         lambda record: record.update(packages={}),
         lambda record: record.update(device=""),
@@ -272,7 +270,7 @@ def test_a_package_named_like_a_record_field_is_compared_as_a_package(name: str)
     ],
     ids=[
         "empty_name",
-        "unnormalised_name",
+        "unnormalized_name",
         "empty_version",
         "list_version",
         "blank_version",
@@ -292,7 +290,7 @@ def test_a_damaged_software_record_cannot_be_compared(change):
 
 
 def test_the_report_says_why_a_software_record_cannot_be_compared():
-    """Review F76, F77 and F88: an unnamed device or an unreadable package list is unknown, never the same."""
+    """An unknown device or an unreadable package list is never treated as the same software."""
     unreadable = {**_software_record(), "device": None, "packages": None}
     both = ["device model unknown", "package list unreadable"]
     assert read_software(None) == (None, ["not recorded"])
@@ -308,13 +306,13 @@ def test_the_report_says_why_a_software_record_cannot_be_compared():
 
     assert "*device model unknown*: the model of the device it ran on cannot be named" in text
     assert "*package list unreadable*: the installed packages could not all be read" in text
-    assert "otherwise says to check the folders on Python's search path" in text  # review F102 and F103
+    assert "otherwise says to check the folders on Python's search path" in text
     # One readable record: nothing can differ from it.
     assert "| evaluation software that differs | – | device model unknown, package list unreadable |" in text
 
 
 def test_a_results_file_with_a_key_given_twice_is_treated_as_damaged(tmp_path: Path):
-    """Review F84: a JSON reader would keep only the last value, so the file is redone rather than trusted."""
+    """``read_json`` rejects duplicate keys, which Python's JSON decoder would silently overwrite."""
     from scene_recon.run_files import read_json
 
     twice = tmp_path / "evaluation.json"
@@ -327,7 +325,7 @@ def test_a_results_file_with_a_key_given_twice_is_treated_as_damaged(tmp_path: P
 
 
 def test_a_single_evaluation_whose_software_cannot_be_compared_is_flagged():
-    """Review F79: also while the other runs have no results yet."""
+    """Warn about missing software information even when only one run has results."""
     runs = [_evaluated_with("first", None), _group("second", {})]
 
     text = "\n".join(_differences_section(runs, {}, multiple_seeds=False))
@@ -344,7 +342,6 @@ def test_runs_evaluated_with_the_same_software_get_no_software_row():
 
 
 def test_a_missing_software_record_is_never_taken_for_the_same_software():
-    """Review F65."""
     runs = [_evaluated_with("first", None), _evaluated_with("second", None)]
 
     text = "\n".join(_differences_section(runs, {}, multiple_seeds=False))

@@ -26,8 +26,8 @@ Called once per batch of scenes, before any rendering.
 | `source_views.cameras.camera_to_world`   | (B, V, 4, 4)    | OpenCV convention               |
 | `source_views.cameras.intrinsics`        | (B, V, 3, 3)    | In pixels                       |
 
-`V`, the number of source views, changes from call to call (1 to 3 in the
-proposal). A model must not assume a fixed `V`.
+`V`, the number of source views, changes from call to call (1 or 2 in the
+experiments). A model must not assume a fixed `V`.
 
 Return whatever the model needs later, typically feature maps together with
 the source cameras. The pipeline hands the value back to `query_field`
@@ -164,7 +164,7 @@ the result.
    parameters at all) can be evaluated and profiled, as built and without a
    checkpoint; check it with `--stages evaluate profile`. It is built
    seeded with `experiment.seed`, as for training, so random values drawn
-   in `__init__` (a frozen, randomly initialised layer) are the same each
+   in `__init__` (a frozen, randomly initialized layer) are the same each
    time; another seed gives another model.
 
 6. **Train**, on its own or as one run of a suite ([suites.md](suites.md)).
@@ -173,12 +173,12 @@ the result.
    scene-recon train --config configs/pixelnerf_srn_cars.yaml
    ```
 
-## Input normalisation
+## Input normalization
 
 Every model receives the same images: RGB, values in [0, 1]. Keeping the
 input identical is what makes the comparison fair. A pretrained backbone,
-however, works as intended only on inputs normalised the way it was
-pretrained, and backbones differ. So each encoder normalises its own input,
+however, works as intended only on inputs normalized the way it was
+pretrained, and backbones differ. So each encoder normalizes its own input,
 first thing in `forward`, with the shared helper in
 [`models/normalization.py`](../src/scene_recon/models/normalization.py):
 
@@ -207,7 +207,7 @@ not stored in checkpoints, so the config always decides.
 The pipeline decides everything about the data, identically for every model
 (see [pipeline.md](pipeline.md#the-training-data-schedule)). So inside a model:
 
-- **No augmentation.** Random crops, flips, resizing or colour jitter would
+- **No augmentation.** Random crops, flips, resizing or color jitter would
   give each model different data, and geometric changes would no longer match
   the camera parameters. Augmentation, if wanted, belongs in the pipeline.
 - **No choosing of views.** Use all source views you are given.
@@ -232,7 +232,7 @@ features are fused across views) is entirely up to whoever writes it.
 
 ### Optional: choosing the encoder and decoder from config
 
-The proposal pairs several encoders with several decoders. Instead of
+The comparison pairs two encoders with two decoders. Instead of
 writing one top-level class per combination, a top-level model can build its
 parts by name from the `ENCODERS` and `DECODERS` registries:
 
@@ -343,9 +343,9 @@ top-level model, so that their registration runs.
 A pixel-aligned model reads the encoder's feature at the pixel each 3D point
 projects to, so it must know which part of the image each feature cell
 describes. `sample_features_at_pixels` assumes that the cells tile the image
-evenly: with a stride of s pixels, cell j is centred at (j + 0.5) × s. That
+evenly: with a stride of s pixels, cell j is centered at (j + 0.5) × s. That
 holds for a 4x4 convolution with stride 4, but not for most padded
-convolutions. A 7x7 convolution with stride 4 and padding 3 centres cell j on
+convolutions. A 7x7 convolution with stride 4 and padding 3 centers cell j on
 pixel 4j, at 4j + 0.5, which is 1.5 pixels up and to the left of 4j + 2.
 Every encoder states this shift as `feature_offset`, and the model passes it
 on:
@@ -370,8 +370,8 @@ no longer tile the image. So each encoder rejects other sizes: multiples of
 suits all three). A wrong `feature_offset` raises no
 error; the features are simply read a little off, consistently, so measure
 it. `tests/test_hiera.py` shows how: an image whose values are the pixel
-coordinates, a first layer that copies its centre pixel, and a lookup that
-must return the coordinates it was given. Colours read from the source photos
+coordinates, a first layer that copies its center pixel, and a lookup that
+must return the coordinates it was given. Colors read from the source photos
 themselves use no offset.
 
 ## Geometry helpers

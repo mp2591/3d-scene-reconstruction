@@ -1,44 +1,27 @@
-"""The suite report: tables and figures comparing every run of a suite.
+"""The suite report: tables and figures that compare every run of a suite.
 
-Written into the suite directory and rewritten after every run, so partial
-results can be inspected while later runs are still training::
+The report is written into the suite directory and rewritten after every run,
+so partial results can be checked while later runs still train::
 
     summary.md                                status, cost and quality tables, comparisons, figures
-    summary.csv                               one row per run and seed, for your own analysis
+    summary.csv                               one row per run and seed
     paired_comparison.csv                     per-scene differences to the reference run, with intervals
     plots/metrics_vs_source_views.png         each metric against the number of input views
     plots/quality_vs_speed.png                quality against rendering speed
-    plots/training_curves.png                 training loss and validation quality over training
+    plots/training_curves.png                 training loss and validation quality during training
     plots/renders_<n>_source_views.png        the same views rendered by every run, next to the truth
 
-A "run" is an entry of the suite file. When the suite lists several
-``seeds``, each run was executed once per seed, and the report shows the
-mean and standard deviation over seeds (see ``scene_recon.comparison``).
+The report only reads the files each run wrote, so it can be regenerated at
+any time. Evaluations and profiles that no longer match the run's checkpoint
+and settings are left out and listed with the reason (see
+``scene_recon.provenance``). A current result whose checkpoint does not have
+the requested number of training steps is shown as *interim*: it appears in
+the quality tables, marked, but not in best values, figures or paired
+comparisons.
 
-The report only reads the files each run wrote (see ``scene_recon.run_files``),
-so it can be regenerated at any time without touching the models. It shows
-a run's evaluation or profile only if it still matches the run's current
-checkpoint and settings (see ``scene_recon.provenance``); out-of-date or
-damaged results are left out of every table and figure, and listed with the
-reason instead.
-
-A current result is also only *eligible* for the requested experiment if the
-suite requested no training, or its checkpoint has exactly the requested
-number of training steps: not fewer, and not more (a run once trained
-further than the others). A result that is current but not eligible, e.g.
-the evaluation of the old checkpoint after a training extension failed, is
-*interim*: the quality tables still show it, marked, with its actual step,
-but it is left out of best values, figures and paired comparisons.
-
-A saved evaluation stays current when the software changes, so that the
-report can be made on another machine. Every evaluation saves what it was
-made with: Python, CUDA, the device's type and model, and every installed
-package with its version (see ``environment.evaluation_software``, which
-also lists what the record leaves out). The report compares these records
-whole: if two runs' records differ, or one cannot be compared, it says so,
-lists what differs or why, and gives no plain verdict in their paired
-comparison. It cannot tell which package a score depends on, so it may
-also flag a difference that does not matter; the list lets the reader judge.
+Every evaluation also saves the software it was made with
+(``environment.evaluation_software``). If two runs' records differ or cannot
+be compared, the report says so and lists the differences.
 """
 
 from __future__ import annotations
@@ -113,12 +96,12 @@ class RunResult:
     """The training-data fingerprint recorded in the run's checkpoint, if it has one."""
 
     starting_weights: dict | None = None
-    """The pretrained weights recorded in the run's checkpoint (see ``pretrained_weights_of``), if it has one."""
+    """Source and hash of the pretrained weights recorded in the run's checkpoint, if it has one."""
 
     evaluation_software: dict | None = None
-    """What its current evaluation was made with (see ``environment.evaluation_software``), checked.
+    """The checked software record of its current evaluation (see ``environment.evaluation_software``).
 
-    ``None`` if it has no current evaluation, or its record cannot be compared (see ``software_problems``).
+    ``None`` if it has no current evaluation, or if the record cannot be compared (see ``software_problems``).
     """
 
     software_problems: list[str] = field(default_factory=list)
@@ -302,15 +285,16 @@ SOFTWARE_PROBLEMS = {
 """Why an evaluation's software cannot be compared, and what to do about it."""
 
 _RUNTIME_LABELS = {"python": "Python", "cuda": "CUDA", "device_type": "Device type", "device": "Device"}
-"""A record's fields besides its packages, with capitalised labels, which a package name (lower case) cannot take."""
+"""Labels for the record fields other than packages. They are capitalized, so they never clash with a package name."""
 
 _RUNTIME_FIELDS = tuple(_RUNTIME_LABELS)
 
 
 def read_software(record) -> tuple[dict | None, list[str]]:
-    """An evaluation's saved software, checked, or ``None`` and every reason it cannot be compared.
+    """Check an evaluation's saved software record.
 
-    The reasons are keys of ``SOFTWARE_PROBLEMS``, in its order; the list is empty for a readable record.
+    Returns the record, or ``None`` and every reason it cannot be compared (keys
+    of ``SOFTWARE_PROBLEMS``, in order). The list is empty for a readable record.
     """
     if record is None:
         return None, ["not recorded"]
@@ -340,7 +324,7 @@ def _is_text(value) -> bool:
 
 
 def _software_for_display(record: dict) -> dict[str, str]:
-    """A checked record as one label -> version mapping; a package called ``device`` stays apart from ``Device``."""
+    """Turn a checked record into one label -> version mapping (a package called ``device`` stays separate from ``Device``)."""
     return {**{label: record[name] for name, label in _RUNTIME_LABELS.items()}, **record["packages"]}
 
 
@@ -429,7 +413,7 @@ class _Comparison:
 
     @property
     def verdict(self) -> str:
-        """better, worse or no clear difference; qualified unless the scores came from the same software."""
+        """Return better, worse or no clear difference, with a note unless the software was the same."""
         verdict = self.difference.verdict(_metric_presentation(self.metric)[1])
         if self.software == SOFTWARE_DIFFERENT:
             return f"{verdict}, but scored with different software"
@@ -439,12 +423,11 @@ class _Comparison:
 
 
 def _paired_comparisons(results: list[GroupResult]) -> list[_Comparison]:
-    """Every run against the reference, the first run of the suite file, seed by seed.
+    """Compare every run with the reference (the first run of the suite file), seed by seed.
 
-    Only seeds that both runs have results for are compared, so a seed that
-    has finished for one run but not yet for the other cannot shift the
-    difference. If the reference has no results yet, nothing is compared; the
-    report says so instead of silently picking another reference.
+    Only seeds that both runs have results for are compared. If the reference has
+    no results yet, nothing is compared, and the report says so instead of
+    picking another reference.
     """
     if len(results) < 2 or not results[0].eligible:
         return []
@@ -672,11 +655,10 @@ def _write_markdown(
 
 
 def _differences_section(results: list[GroupResult], differences: dict[str, dict], multiple_seeds: bool) -> list[str]:
-    """What was varied between the runs, so the reader knows everything else was held fixed.
+    """List what was varied between the runs.
 
     Whether the runs were trained on identical data is judged from what their
-    checkpoints recorded, not only from the current config: a dataset can be
-    replaced in place between two runs.
+    checkpoints recorded, since a dataset can be replaced in place between runs.
     """
     lines = ["## What differs between runs", ""]
     recorded = [run.training_data for group in results for run in group.replicates]
@@ -685,7 +667,7 @@ def _differences_section(results: list[GroupResult], differences: dict[str, dict
     weights_by_source = _pretrained_weights_by_source(results)
     weights_differ = [source for source, hashes in weights_by_source.items() if len(hashes) > 1]
     evaluated = [run for group in results for run in group.replicates if run.metrics]
-    # Also for a single evaluation: one that cannot be compared is flagged while the others are pending.
+    # Flag a record that cannot be compared even if it is the only evaluation so far.
     software = _compare_software(evaluated) if evaluated else SOFTWARE_SAME
     software_differs = software != SOFTWARE_SAME
 
@@ -760,7 +742,7 @@ def _differences_section(results: list[GroupResult], differences: dict[str, dict
 
 
 def _by_seed(group: GroupResult, describe) -> str:
-    """``describe(run)`` for a run's seeds: one entry if they agree, otherwise one per seed, labelled with it."""
+    """Apply ``describe`` to a run's seeds: one entry if they agree, otherwise one labeled entry per seed."""
     by_seed = {run.seed: describe(run) for run in group.replicates}
     if len(set(by_seed.values())) <= 1:
         return next(iter(by_seed.values()), MISSING)
@@ -790,9 +772,10 @@ def _describe_starting_weights(run: RunResult) -> str:
 
 
 def _differing_software(runs: list[RunResult]) -> list[str]:
-    """The labels whose versions are not the same in every readable evaluation record of these runs (absent counts).
+    """Return the labels whose versions differ between the readable records of these runs.
 
-    Runtime fields come first, then packages in alphabetical order.
+    Runtime fields come first, then packages in alphabetical order. A missing
+    package counts as a difference.
     """
     records = [_software_for_display(run.evaluation_software) for run in runs if run.evaluation_software is not None]
     runtime = list(_RUNTIME_LABELS.values())
@@ -1037,8 +1020,8 @@ def _write_figures(results: list[GroupResult], plots_dir: Path, multiple_seeds: 
             title = f"Renders with {_views(count)}"
             figures.append((f"{title} (first seed of each run)" if multiple_seeds else title, path))
 
-    # A figure of an earlier report that this one has no data for (e.g. its runs are interim now) would
-    # otherwise stay in the folder, and in any copy of it.
+    # Delete figures of an earlier report that this one has no data for, so they
+    # do not stay in the folder.
     written = {path for _, path in figures}
     own = [plots_dir / name for name in ("metrics_vs_source_views.png", "quality_vs_speed.png", "training_curves.png")]
     own += [path for path in plots_dir.glob("renders_*_source_views.png") if _RENDERS_FIGURE.fullmatch(path.name)]

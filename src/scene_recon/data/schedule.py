@@ -14,7 +14,7 @@ function of only two numbers, the experiment's seed and the step number:
 Nothing the model does can change these choices, so:
 
 * every model with the same seed sees identical training data at every step,
-  however it initialises its weights or uses randomness (dropout, stochastic depth);
+  however it initializes its weights or uses randomness (dropout, stochastic depth);
 * a run resumed from a checkpoint continues with exactly the data it would
   have seen without the interruption;
 * the number of data-loading workers, and the device, make no difference.

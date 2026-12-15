@@ -154,11 +154,10 @@ class Evaluator:
         keep_preview: bool,
         image_dir: Path | None,
     ) -> tuple[str, dict[str, float], ScenePreview | None]:
-        """Render and score one scene: its ID, its scores and, if ``keep_preview``, its preview.
+        """Render and score one scene. Returns its id, its scores and, if ``keep_preview``, its preview.
 
-        A method of its own so that the scene's images and renders are freed
-        when it returns, before the next scene is rendered: every scene then
-        needs the same GPU memory as the first.
+        This is a separate method so that the scene's tensors are freed before the
+        next scene is rendered.
         """
         num_source_views = len(source_view_indices)
         target_view_indices = choose_target_views(scenes.num_views(scene_index), source_view_indices, num_target_views)
@@ -167,17 +166,14 @@ class Evaluator:
         target_views = views.select_views(range(num_source_views, views.num_views))
 
         scene_encoding = self.model.encode_scene(source_views)
-        # The sample positions along the rays are random, as in pixelNeRF's
-        # evaluation, drawn from numbers fixed by the seed, the scene and
-        # the source views: the scores can be reproduced, and a scene
-        # scores the same however many scenes are evaluated.
+        # Random sample positions along the rays, as in pixelNeRF's evaluation.
+        # The seed, the scene and the source views fix them, so the scores are
+        # reproducible and do not depend on how many scenes are evaluated.
         generator = derived_generator(self.seed, "evaluation", scene_index, *source_view_indices)
         rendered, _ = self.renderer.render_images(self.model, scene_encoding, target_views, generator)
 
         # A single scene was loaded, so the batch dimension is dropped.
-        # Scored as pixelNeRF scores it: its renders are saved as 8-bit
-        # images, each value rounded down to a whole step of 1/255, and
-        # read back.
+        # Round down to 8 bits, as pixelNeRF does when it saves and reloads its renders.
         prediction = torch.floor(rendered[0].clamp(0.0, 1.0) * 255.0) / 255.0
         ground_truth = target_views.images[0]
         scene_id = views.scene_ids[0]
@@ -188,8 +184,7 @@ class Evaluator:
             preview = ScenePreview(
                 scene_id=scene_id,
                 target_view=target_view_indices[0],
-                # Copies, so that a preview never keeps every view of the scene alive (on a CPU,
-                # .cpu() of a slice would share the whole tensor's memory).
+                # Copy, because on a CPU .cpu() of a slice would keep the whole tensor alive.
                 source_images=source_views.images[0].to("cpu", copy=True),
                 prediction=prediction[0].to("cpu", copy=True),
                 truth=ground_truth[0].to("cpu", copy=True),
@@ -200,12 +195,10 @@ class Evaluator:
         return scene_id, scores, preview
 
     def _score(self, prediction: Tensor, ground_truth: Tensor) -> dict[str, float]:
-        """Each metric averaged over the views of one scene, given as (N, 3, H, W) images.
+        """Average each metric over the views of one scene, given as (N, 3, H, W) images.
 
-        The views are scored ``metric_batch_size`` at a time. A metric gives
-        one value per view, so the batches leave the average unchanged; they
-        only bound the memory a metric needs (LPIPS keeps its network's
-        activations for every view it is given).
+        Views are scored ``metric_batch_size`` at a time to limit memory use (LPIPS
+        keeps activations for every view it gets). This does not change the average.
         """
         batches = [
             (prediction[start : start + self.metric_batch_size], ground_truth[start : start + self.metric_batch_size])
@@ -220,10 +213,10 @@ class Evaluator:
 def choose_target_views(
     num_views: int, source_view_indices: Sequence[int], num_target_views: int | None
 ) -> list[int]:
-    """All views that are not source views, optionally thinned out to an evenly spaced subset.
+    """Return the non-source views, optionally thinned out to an evenly spaced subset.
 
-    The first non-source view is always included, which is what makes
-    previews of different runs show the same view.
+    The first non-source view is always included, so previews of different runs
+    show the same view.
     """
     check_source_views(source_view_indices, num_views, where="the evaluation source views")
     candidates = [index for index in range(num_views) if index not in source_view_indices]
@@ -239,11 +232,10 @@ def choose_target_views(
 def check_protocol_feasible(
     scenes: SceneDataset, source_view_indices: Sequence[int], num_scenes: int | None, where: str
 ) -> None:
-    """Check, before any training, that a protocol can run on every scene it will use.
+    """Check before training that a protocol can run on every scene it uses.
 
-    Each of those scenes must have the source views, and at least one other
-    view to render and score. Scenes are checked one by one, because a
-    dataset's scenes need not all have the same number of views.
+    Each scene must have the source views and at least one other view to score.
+    Scenes are checked one by one, since they can have different numbers of views.
 
     Args:
         scenes: The dataset the protocol runs on.

@@ -1,6 +1,6 @@
-"""Building the optimiser and the learning-rate schedule from config.
+"""Building the optimizer and the learning-rate schedule from config.
 
-Learning rates are organised around the model's parameter groups (see
+Learning rates are organized around the model's parameter groups (see
 ``ReconstructionModel.parameter_groups``). For a group, at a given step::
 
     lr = configured learning rate      (optimization.learning_rate, or a group override)
@@ -38,13 +38,13 @@ _OPTIMIZER_CLASSES = {"adam": torch.optim.Adam, "adamw": torch.optim.AdamW}
 def build_optimizer_and_scheduler(
     model: ReconstructionModel, settings: OptimizationSettings
 ) -> tuple[Optimizer, LambdaLR]:
-    """Create the optimiser with one torch parameter group per model parameter group.
+    """Create the optimizer with one torch parameter group per model parameter group.
 
-    The scheduler must be stepped once after every optimiser step.
+    The scheduler must be stepped once after every optimizer step.
 
     Raises:
         ModelContractError: If a trainable parameter is in no group, or in several.
-        ConfigError: If the optimiser settings do not fit the model's groups.
+        ConfigError: If the optimizer settings do not fit the model's groups.
     """
     if settings.optimizer not in _OPTIMIZER_CLASSES:
         raise ConfigError(
@@ -78,9 +78,9 @@ def build_optimizer_and_scheduler(
 
 
 def learning_rate_factor(step: int, warmup_steps: int, decay_rate: float, decay_steps: int) -> float:
-    """The factor by which the base learning rate is multiplied at a given step.
+    """Return the factor the base learning rate is multiplied by at ``step``.
 
-    Combines a linear warmup with a smooth exponential decay. With
+    It combines a linear warmup with a smooth exponential decay. With
     ``warmup_steps=0`` and ``decay_rate=1.0`` the factor is always 1.
     """
     warmup = min(1.0, (step + 1) / warmup_steps) if warmup_steps > 0 else 1.0

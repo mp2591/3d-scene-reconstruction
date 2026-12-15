@@ -19,7 +19,7 @@ class VolumeRenderer:
     """Renders rays with a coarse pass and an optional fine pass.
 
     The renderer has no learnable parameters. It decides where to sample,
-    asks the model for colour and density there, and integrates the answers.
+    asks the model for color and density there, and integrates the answers.
     """
 
     def __init__(self, settings: RendererSettings) -> None:

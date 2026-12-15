@@ -1,19 +1,10 @@
-"""Statistics for comparing runs: spread over training seeds, and paired per-scene differences.
+"""Statistics for comparing runs.
 
-Two sources of noise blur a comparison between two architectures:
-
-* **Training randomness.** The same architecture trained with another seed
-  ends somewhat differently. A suite with several ``seeds`` measures this:
-  ``summarize`` gives the mean and standard deviation of a run's score over
-  its seeds.
-* **Scene sampling.** The test set is a sample of scenes, and models differ
-  more on some scenes than on others. Because every model is evaluated on
-  the same scenes, the fair way to compare two models is per scene:
-  ``paired_difference`` averages the per-scene differences and gives a 95%
-  confidence interval for that average.
-
-A difference between two runs is convincing only if its confidence interval
-excludes zero and it is larger than the spread between seeds.
+``summarize`` gives the mean and standard deviation of a score over training
+seeds. ``paired_difference`` compares two runs scene by scene: it averages the
+per-scene differences and gives a 95% confidence interval. Since all models
+are scored on the same scenes, this is less noisy than comparing the two
+averages.
 """
 
 from __future__ import annotations
@@ -29,7 +20,7 @@ CONFIDENCE = 0.95
 
 @dataclass(frozen=True)
 class Summary:
-    """A score summarised over the seeds of one run."""
+    """A score summarized over the seeds of one run."""
 
     mean: float
     std: float
@@ -91,6 +82,6 @@ def paired_difference(candidate: Mapping[str, float], reference: Mapping[str, fl
 
 
 def _t_quantile(degrees_of_freedom: int) -> float:
-    from scipy.stats import t  # imported here: only needed when a report is written
+    from scipy.stats import t  # only needed when a report is written
 
     return float(t.ppf(0.5 + CONFIDENCE / 2, degrees_of_freedom))

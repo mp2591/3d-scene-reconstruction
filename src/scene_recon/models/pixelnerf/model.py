@@ -38,7 +38,7 @@ class PixelAlignedNeRF(ReconstructionModel):
 
     To predict a 3D point, the point is projected into every source view and the
     encoder's feature map is read at that pixel. The decoder turns the per view
-    features into colour and density. The same decoder serves both rendering passes.
+    features into color and density. The same decoder serves both rendering passes.
 
     The encoder must have the attributes that ``build_encoder`` checks:
     ``num_features``, the channels of its feature map; ``feature_offset``,

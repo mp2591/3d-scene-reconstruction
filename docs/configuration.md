@@ -13,15 +13,15 @@ them.
 | `data`         | component | One dataset each for `train`, `val` and `test`.               |
 | `model`        | component | The network.                                                  |
 | `loss`         | component | The training loss.                                            |
-| `renderer`     | settings  | Samples per ray, background colour, chunk size.               |
-| `optimization` | settings  | Optimiser, learning rate, warmup, decay, per-group overrides. |
+| `renderer`     | settings  | Samples per ray, background color, chunk size.               |
+| `optimization` | settings  | Optimizer, learning rate, warmup, decay, per-group overrides. |
 | `training`     | settings  | Steps, batch size, rays, logging and checkpoint intervals.    |
 | `validation`   | settings  | The quick check that runs during training.                    |
 | `evaluation`   | settings  | The full test protocol.                                       |
 | `profiling`    | settings  | How rendering speed is measured.                              |
 
 **Settings** sections have a fixed set of keys, defined as dataclasses in
-[`config.py`](../src/scene_recon/config.py). A misspelt or missing key stops
+[`config.py`](../src/scene_recon/config.py). A misspelled or missing key stops
 the run with a message naming the key.
 
 **Component** sections select a class by `name`. All other keys are passed to
@@ -98,7 +98,7 @@ and all problems are reported at once:
   the coarse depth (`num_fine_depth_samples`) than fine samples in all.
 * **View lists.** Source view lists must be non-empty and must not repeat a
   view. Each entry of `evaluation.source_view_sets` must have a different
-  number of views: results are labelled and plotted by the number of input
+  number of views: results are labeled and plotted by the number of input
   views, so two sets of the same size could not be told apart.
 * **Metrics.** `validation.metrics` and `evaluation.metrics` list metric
   names, or mappings with a `name` and constructor options, such as

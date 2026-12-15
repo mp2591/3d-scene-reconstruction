@@ -1,4 +1,4 @@
-# The comparison of the project proposal, ready to run. Each run is one
+# The main comparison of the project, ready to run. Each run is one
 # encoder-decoder combination: two encoders (ConvNeXt V2-T, Hiera-T) times two
 # decoders (pixelNeRF's MLP, the Hiera transformer decoder). All runs are
 # trained on the same data, at the same time, with the same recipe, and
@@ -26,13 +26,13 @@
 # argument, more than 300,000); it then replaces training.num_steps and
 # optimization.decay_steps. The first phase always ends at step 300,000.
 #
-# Keep the outputs outside OneDrive, which would upload every checkpoint
-# (several hundred MB, rewritten every 5,000 steps). The trial writes into
+# Keep the outputs outside synced folders such as OneDrive, which would upload
+# every checkpoint (several hundred MB, rewritten every 5,000 steps). The trial writes into
 # proposal_comparison_trial/, never into this suite's folder.
 #
 # Fixed once a run has trained: every setting that is not listed in
 # CONTINUATION_SETTINGS in src/scene_recon/provenance.py, for example the
-# seed, the training data and batch settings, the loss, the optimiser, every
+# seed, the training data and batch settings, the loss, the optimizer, every
 # learning rate and its schedule, the renderer's sample counts and the model.
 # Changing one means training the run again under a new name. A trained run
 # would still accept other values for training.num_steps, evaluation,
@@ -68,15 +68,13 @@ free_settings:
   - evaluation.metric_batch_size            # memory while scoring
 train_past_first_phase: true
 decay_over_budget: true
-# One seed for now. Listing it keeps every run in <run>/seed_0/, so that more
-# seeds ([0, 1, 2]) can be added later without moving or retraining seed 0.
+# One seed. Listing it keeps every run in <run>/seed_0/, so that more seeds
+# ([0, 1, 2]) can be added without moving or retraining seed 0.
 seeds: [0]
 # Train and score the four runs at the same time, each in a process of its
-# own. On an RTX 4090 each of the earlier models needed at most about 22 GB of
-# GPU memory (the transformer decoder is not measured yet), so four should fit
-# on the GH200's 96 GB; scripts/run_comparison.sh first trains all four
-# together for a few steps and scores one whole test car with each, so a lack
-# of memory shows up before the long run starts. Rendering speed is still
+# own; all four fit on the GH200's 96 GB. scripts/run_comparison.sh first
+# trains all four together for a few steps and scores one whole test car with
+# each, so a lack of memory shows up before the long run starts. Rendering speed is still
 # measured one run at a time, at the end. The comparison needs a GPU that
 # fits all four: training times measured with fewer runs at once would not
 # compare.

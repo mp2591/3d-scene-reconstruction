@@ -1,14 +1,8 @@
 """Figures for the suite report.
 
-Each function draws one figure from plain dictionaries keyed by run name and
-saves it as a PNG. None of them reads files, so they are easy to reuse in a
-notebook.
-
-Every run keeps one style across all figures: a colour from a fixed
-categorical order, and its own marker shape, so runs can also be told apart
-without relying on colour (colour-blind readers, greyscale printing). Colours
-and ink follow the reference palette of the data-visualisation guidelines the
-report was designed with.
+Each function draws one figure from plain dicts keyed by run name and saves
+it as a PNG. Each run keeps the same color and marker in every figure, so
+runs can be told apart without relying on color alone.
 """
 
 from __future__ import annotations
@@ -23,8 +17,8 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
 
-# Categorical colours, assigned to runs in this order (never reordered, so a
-# run keeps its colour when other runs are added or fail).
+# Colors are assigned to runs in this order, so a run keeps its color when
+# other runs are added or fail.
 _SERIES_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
 _MARKERS = ["o", "s", "D", "^", "v", "P", "X", "*"]
 
@@ -72,10 +66,9 @@ class RunStyle:
 
 
 def run_styles(run_names: Sequence[str]) -> dict[str, RunStyle]:
-    """Give each run its colour and marker, by its position in the suite.
+    """Give each run a color and a marker, by its position in the suite.
 
-    Past eight runs the colours repeat; those runs are drawn with dashed
-    lines, so a repeated colour is never the only distinction.
+    After eight runs the colors repeat, and those runs are drawn with dashed lines.
     """
     return {
         name: RunStyle(
@@ -94,15 +87,15 @@ def plot_metrics_vs_source_views(
     path: Path,
     spread: dict[str, dict[int, dict[str, float]]] | None = None,
 ) -> None:
-    """One panel per metric: its value against the number of input views, one line per run.
+    """Plot each metric against the number of input views (one panel per metric, one line per run).
 
     Args:
         metrics: Run name -> number of source views -> metric name -> value.
         metric_labels: Metric name -> panel title, in panel order.
         styles: From ``run_styles``.
         path: Where to save the PNG.
-        spread: Same structure as ``metrics``; if given, drawn as error bars
-            (e.g. the standard deviation over seeds).
+        spread: Same structure as ``metrics``. If given, drawn as error bars
+            (for example the standard deviation over seeds).
     """
     view_counts = sorted({count for per_run in metrics.values() for count in per_run})
     with matplotlib.rc_context(_STYLE):
@@ -139,7 +132,7 @@ def plot_quality_vs_speed(
     styles: dict[str, RunStyle],
     path: Path,
 ) -> None:
-    """One panel per number of input views: quality against rendering speed, one point per run.
+    """Plot quality against rendering speed (one panel per number of input views, one point per run).
 
     Args:
         points: Run name -> (frames per second, number of source views -> quality value).
@@ -184,11 +177,10 @@ def plot_training_curves(
     styles: dict[str, RunStyle],
     path: Path,
 ) -> None:
-    """Training loss and validation quality over the course of training.
+    """Plot the training loss and the validation quality during training.
 
     Panels: training loss by step, validation quality by step, and validation
-    quality by training hours (the convergence-efficiency comparison of the
-    proposal). Panels without data for any run are left out.
+    quality by training hours. Panels without data for any run are left out.
 
     Args:
         curves: Run name -> curve name -> (steps, values). Curve names are
@@ -227,7 +219,7 @@ def plot_training_curves(
                         if "hours" not in run_curves:
                             continue
                         steps = np.interp(steps, *run_curves["hours"]) * time_scale
-                # About eight markers per line, so lines differ by shape as well as colour.
+                # About eight markers per line, so lines differ by shape as well as color.
                 ax.plot(
                     steps,
                     values,
@@ -259,7 +251,7 @@ def plot_image_grid(
     row_labels: list[str],
     path: Path,
 ) -> None:
-    """A grid of images with a title above each column and a label beside each row.
+    """Draw a grid of images with a title above each column and a label next to each row.
 
     Args:
         column_titles: One title per column.
@@ -293,7 +285,7 @@ def plot_image_grid(
 
 
 def _add_legend(figure: Figure, styles: dict[str, RunStyle], run_names: list[str], with_lines: bool = True) -> None:
-    """One legend for the whole figure, above the panels, showing each run's colour, marker and line."""
+    """Add one legend above the panels with each run's color, marker and line style."""
     if len(run_names) < 2:
         return  # a single run needs no legend; the panel titles say what is shown
     handles = [

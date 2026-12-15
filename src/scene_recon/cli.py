@@ -42,8 +42,7 @@ def main(arguments: Sequence[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format=_LOG_FORMAT, datefmt="%H:%M:%S")
 
     args = _build_parser().parse_args(arguments)
-    # Mistakes in a config are the user's to fix, so they are reported as a
-    # short message rather than as a stack trace.
+    # Config errors are shown as a short message instead of a stack trace.
     try:
         args.run(args)
     except ConfigError as error:
@@ -65,7 +64,7 @@ def _build_parser() -> argparse.ArgumentParser:
     overrides.add_argument(
         "--set",
         nargs="*",
-        action="extend",  # every --set counts: adding one never drops the overrides of another
+        action="extend",  # "extend" keeps the values of every --set option
         default=[],
         metavar="KEY=VALUE",
         help="Override config values, e.g. training.batch_size=8. May be given more than once; later values win.",
@@ -176,7 +175,7 @@ def _run_suite(args: argparse.Namespace) -> None:
     suite = load_suite(args.config, args.set)
     files = SuiteFiles(suite.directory)
 
-    # Keep a complete log next to the results; a suite can run for days.
+    # Also write the log next to the results, since a suite can run for days.
     suite.directory.mkdir(parents=True, exist_ok=True)
     log_file = logging.FileHandler(files.log)
     log_file.setFormatter(logging.Formatter(_LOG_FORMAT, datefmt="%Y-%m-%d %H:%M:%S"))

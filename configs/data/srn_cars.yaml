@@ -8,8 +8,8 @@
 # near and far bound the distance from the camera at which a car can be.
 #
 # pixel_centers says how to read the principal point in the intrinsics files:
-#   half_integer  as stored (the pipeline's own convention, pixel centres at i + 0.5)
-#   integer       as the original SRN and pixelNeRF code reads them (centres at i);
+#   half_integer  as stored (the pipeline's own convention, pixel centers at i + 0.5)
+#   integer       as the original SRN and pixelNeRF code reads them (centers at i);
 #                 shifts the principal point by half a pixel. Matches the original
 #                 rays exactly at the native 128x128 (see srn.py for resized images).
 # integer is used, so that every model sees exactly the rays pixelNeRF casts.

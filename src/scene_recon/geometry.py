@@ -5,7 +5,7 @@ are not used by the pipeline itself. They are the building blocks a
 pixel-aligned model needs to look up image features for a 3D point, and are
 provided so that every model uses the same, tested conventions.
 
-Pixel convention: the centre of the top-left pixel is at (0.5, 0.5) and the
+Pixel convention: the center of the top-left pixel is at (0.5, 0.5) and the
 image spans [0, W] x [0, H]. Pixel coordinates are always ordered (x, y).
 """
 
@@ -23,7 +23,7 @@ _MIN_PROJECTION_DEPTH = 1e-6
 
 
 def pixel_centers(height: int, width: int, device: torch.device | str | None = None) -> Tensor:
-    """Coordinates of every pixel centre, in row-major order.
+    """Coordinates of every pixel center, in row-major order.
 
     Returns:
         Tensor of shape (H * W, 2) holding (x, y) pairs. Reshaping a per-pixel
@@ -146,10 +146,10 @@ def sample_features_at_pixels(
     Coordinates outside the image take the feature of the nearest border.
 
     A feature map is taken to tile the image evenly: with a stride of s
-    pixels, cell j is centred at (j + 0.5) * s, like the pixels of the image
+    pixels, cell j is centered at (j + 0.5) * s, like the pixels of the image
     itself or the output of a 4x4 convolution with stride 4. Many
-    convolutions centre their cells elsewhere: a 7x7 convolution with stride
-    4 and padding 3 centres cell j on pixel 4j, at 4j + 0.5, which is 1.5
+    convolutions center their cells elsewhere: a 7x7 convolution with stride
+    4 and padding 3 centers cell j on pixel 4j, at 4j + 0.5, which is 1.5
     pixels up and to the left of 4j + 2. Such an encoder states that shift
     as its ``feature_offset``, and the model passes it here.
 

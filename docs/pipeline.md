@@ -14,12 +14,12 @@ model.encode_scene(source views)                                 your model
                              │
 for the coarse pass, then the fine pass:                         rendering/renderer.py
     choose depths along each ray                                 rendering/sampling.py
-    model.query_field(points) ──► colour and density             your model
-    integrate along each ray  ──► one colour per ray             rendering/volume.py
+    model.query_field(points) ──► color and density             your model
+    integrate along each ray  ──► one color per ray             rendering/volume.py
                              │
-loss(rendered colours, true pixel colours)                       losses.py
+loss(rendered colors, true pixel colors)                       losses.py
                              │
-optimiser step, learning-rate schedule                           optim.py
+optimizer step, learning-rate schedule                           optim.py
 ```
 
 The trainer ([`training.py`](../src/scene_recon/training.py)) is a plain
@@ -44,7 +44,7 @@ only, `experiment.seed` and the step number:
 
 Each choice has its own random generator, seeded from the seed, the choice's
 name and the step. PyTorch's global random generator is never used for data:
-it belongs to the model (weight initialisation, dropout). As a result:
+it belongs to the model (weight initialization, dropout). As a result:
 
 - **Every model sees the same data at every step**, however many random
   numbers it draws itself. Only the fine-pass sample positions differ, because
@@ -68,9 +68,9 @@ Scenes are visited in epochs: each epoch is a fresh random order of the
 training scenes, and every scene appears at most once per epoch.
 
 Images reach the model exactly as the dataset loads them: RGB, values in
-[0, 1], native resolution, no augmentation. Normalisation for a pretrained
+[0, 1], native resolution, no augmentation. Normalization for a pretrained
 backbone is the encoder's job; see
-[writing_a_model.md](writing_a_model.md#input-normalisation).
+[writing_a_model.md](writing_a_model.md#input-normalization).
 
 ## Evaluation
 
@@ -89,7 +89,7 @@ Every evaluation also saves the first rendered view of the first
 with the same source views render the same views, so these images can be
 compared side by side; the suite report does exactly that.
 
-## The three cost figures of the proposal
+## The three cost figures
 
 | Figure             | Where it comes from                                                           |
 |--------------------|-------------------------------------------------------------------------------|
@@ -97,7 +97,7 @@ compared side by side; the suite report does exactly that.
 | Parameter count    | `scene-recon profile`, in total and per parameter group.                      |
 | Rendering FPS      | `scene-recon profile`: time to render one full frame of an encoded scene, averaged over `profiling.num_frames` frames. |
 
-Training time counts optimisation steps and data loading, and excludes
+Training time counts optimization steps and data loading, and excludes
 validation and checkpointing. It accumulates correctly across resumed runs.
 Runs that train at the same time (`parallel_runs` in a suite file) share
 the GPU, so their training time is not their model's speed alone. Rendering
@@ -117,9 +117,9 @@ height and width.
 and +z points into the scene. Poses are camera-to-world matrices. This is how
 ShapeNet-SRN stores its poses, so they are used without conversion.
 
-**Pixels.** Coordinates are ordered (x, y). The centre of the top-left pixel
+**Pixels.** Coordinates are ordered (x, y). The center of the top-left pixel
 is at (0.5, 0.5). The original SRN and pixelNeRF code reads the SRN
-intrinsics with pixel centres at integers instead, half a pixel apart; the
+intrinsics with pixel centers at integers instead, half a pixel apart; the
 SRN loader's `pixel_centers` setting chooses between the two (see
 [`data/srn.py`](../src/scene_recon/data/srn.py)). The SRN Cars configs use
 `integer`, so that the rays are exactly pixelNeRF's.
@@ -155,7 +155,7 @@ and the last for the segment up to `far`, as in pixelNeRF (the original NeRF
 makes the last segment infinite). Rays then show the background behind
 whatever they did not absorb.
 
-**Loss.** Mean squared error between rendered and true colours, summed over
+**Loss.** Mean squared error between rendered and true colors, summed over
 the coarse and the fine render.
 
 **Training rays.** Rays are drawn uniformly from all pixels of all loaded

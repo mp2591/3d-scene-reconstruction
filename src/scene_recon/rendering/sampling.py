@@ -26,7 +26,7 @@ def sample_stratified_depths(rays: RayBundle, num_samples: int, generator: torch
         num_samples: Samples per ray, S.
         generator: If given, take a random depth within each bin, drawn
             from this generator, so that the model sees a continuum of
-            depths over time. If ``None``, take the bin centre.
+            depths over time. If ``None``, take the bin center.
 
     Returns:
         Depths of shape (B, R, S), increasing along the last dimension.

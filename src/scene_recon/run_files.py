@@ -1,9 +1,9 @@
-"""Where each output of a run is stored.
+"""Paths of the outputs of a run.
 
 Every run writes into its own directory, ``<experiment.output_dir>/<experiment.run_name>/``::
 
     config.yaml                      the complete config of the run
-    checkpoints/last.pt              model, optimiser and scheduler state
+    checkpoints/last.pt              model, optimizer and scheduler state
     checkpoints/last.json            training progress (step, hours), readable without loading the model
     tensorboard/                     training curves and validation renders
     evaluation.json                  test metrics                          (written by `evaluate`)
@@ -11,9 +11,9 @@ Every run writes into its own directory, ``<experiment.output_dir>/<experiment.r
     renders/<n>_source_views/        every rendered view, if enabled       (written by `evaluate`)
     profile.json                     parameter counts and rendering speed  (written by `profile`)
 
-This module is the only place that knows these names. Everything that reads
-or writes a run's outputs goes through ``RunFiles``, and results files are
-written with ``write_json``, which never leaves a half-written file behind.
+Everything that reads or writes these files goes through ``RunFiles``.
+Results files are written with ``write_json``, which never leaves a
+half-written file behind.
 """
 
 from __future__ import annotations
@@ -61,14 +61,13 @@ class RunFiles:
 
 @dataclass(frozen=True)
 class SuiteFiles:
-    """The paths of a suite's own outputs, which sit next to its run directories::
+    """Paths of a suite's own outputs, next to its run directories::
 
         <output_dir>/<suite_name>/
             suite.log, summary.md, summary.csv, paired_comparison.csv, plots/
             <run_name>/ ...                                  (one directory per run)
 
-    Because runs share this directory, their names must not be one of these;
-    see ``reserved_names``.
+    Run names must not clash with these names (see ``reserved_names``).
     """
 
     directory: Path
@@ -107,8 +106,8 @@ class SuiteFiles:
 def write_atomically(path: Path, write: Callable[[Path], Any]) -> None:
     """Write a file through a temporary file that is then moved into place.
 
-    A crash while writing therefore never leaves a truncated file behind:
-    the path holds either the complete old content or the complete new one.
+    If the program crashes while writing, the path still holds either the old or
+    the new content, never a truncated file.
 
     Args:
         path: The file to write.
@@ -128,10 +127,9 @@ def write_json(content: dict[str, Any], path: Path) -> None:
 def read_json(path: Path) -> dict[str, Any] | None:
     """Read a results file, or return ``None`` if it is missing or damaged.
 
-    A damaged file (e.g. from a crash under an older version that wrote files
-    directly) is treated like a missing one, so the work is simply redone. A
-    key that appears twice in one object counts as damage: this program never
-    writes one, and JSON readers would silently keep only the last value.
+    A damaged file is treated like a missing one, so the work is redone. A key
+    that appears twice in one object also counts as damage, since JSON readers
+    would silently keep only the last value.
     """
     try:
         content = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_refuse_repeated_keys)

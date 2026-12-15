@@ -1,4 +1,4 @@
-"""Turning a validated ``Config`` into the objects that make up an experiment."""
+"""Build the objects of an experiment (device, model, datasets, metrics) from a ``Config``."""
 
 from __future__ import annotations
 
@@ -29,20 +29,16 @@ def resolve_device(name: str) -> torch.device:
 
 
 def apply_float32_matmul_precision(config: Config) -> None:
-    """Set how torch computes float32 matrix products, from ``experiment.float32_matmul_precision``.
+    """Set torch's float32 matmul precision from ``experiment.float32_matmul_precision``.
 
-    The setting applies to the whole process, so every stage sets it again for its own run.
+    This setting is global, so every stage sets it again before it runs.
     """
     torch.set_float32_matmul_precision(config.experiment.float32_matmul_precision)
 
 
 @contextlib.contextmanager
 def configured_float32_matmul_precision(config: Config):
-    """Inside the block, compute float32 matrix products at the config's precision; restore the process's after it.
-
-    For building a run's model in the middle of other work, such as a suite
-    report checking an evaluation, with the arithmetic of that run.
-    """
+    """Use the config's float32 matmul precision inside the block, then restore the previous one."""
     previous = torch.get_float32_matmul_precision()
     apply_float32_matmul_precision(config)
     try:
@@ -68,16 +64,11 @@ def build_model(config: Config) -> ReconstructionModel:
 
 
 def build_seeded_model(config: Config) -> ReconstructionModel:
-    """Build the model with the weights a training run of ``config`` would start from.
+    """Build the model with the same initial weights a training run would start from.
 
-    The model is built right after seeding with ``experiment.seed``, as the
-    trainer does, so building it twice gives the same weights, even for a
-    model that fills frozen layers or buffers with random values. This
-    matters for a model evaluated as built (it has no trainable parameters,
-    so no checkpoint): these weights are the ones that are measured, and
-    they are rebuilt later to check that the evaluation still describes the
-    model. The global random state is restored afterwards, so building a
-    model this way does not change what is drawn after it.
+    The model is built right after seeding with ``experiment.seed``, as in the
+    trainer, so building it twice gives the same weights. The global random
+    state is restored afterwards.
     """
     python_state, numpy_state = random.getstate(), np.random.get_state()
     try:

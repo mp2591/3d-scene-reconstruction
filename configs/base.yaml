@@ -1,4 +1,4 @@
-# Pipeline settings shared by all experiments, following the project proposal.
+# Pipeline settings shared by all experiments.
 #
 # This file is not runnable on its own: an experiment config adds the `data`
 # and `model` sections (see smoke_test.yaml and srn_cars_tiny_model.yaml).
@@ -37,11 +37,10 @@ renderer:
   # for every run of a suite, because rendering speed depends on it. Memory
   # grows with it and with the number of source views: on an RTX 4090
   # (22.5 GB) at 128x128, 2048 rays with 3 source views needed about 5.3 GB
-  # for each of convnextv2_mlp, hiera_mlp and the first Hiera attention
-  # decoder (not measured for the transformer decoder). At 8192 rays with
-  # 2 views PyTorch reserved the whole GPU, the driver moved memory to main
-  # memory and the frame rate fell by 60%; 16384 ran out of memory. Frame
-  # rates between 1024 and 4096 differed by less than 4%.
+  # for convnextv2_mlp and hiera_mlp. At 8192 rays with 2 views PyTorch
+  # reserved the whole GPU, the driver moved memory to main memory and the
+  # frame rate fell by 60%; 16384 ran out of memory. Frame rates between
+  # 1024 and 4096 differed by less than 4%.
   ray_chunk_size: 2048
 
 # Training follows pixelNeRF's recipe for ShapeNet-SRN (its appendix B.2):
@@ -109,7 +108,7 @@ validation:
 
 # Full protocol on the test split (`scene-recon evaluate`). One pass is run per
 # entry of source_view_sets. [64] and [64, 104] are the 1- and 2-view inputs of
-# the pixelNeRF benchmark; add a 3-view entry once its views are decided.
+# the pixelNeRF benchmark.
 #
 # pixelNeRF's benchmark scores every view that is not a source view of all
 # 704 test cars (251 views each). To save time, the comparison scores the
@@ -141,7 +140,7 @@ profiling:
   num_warmup_frames: 2      # Untimed frames first, so start-up costs are not counted.
   # Share of the GPU's memory that must stay free while rendering (read after
   # each frame is queued and once all have run), or the speed is refused: a
-  # full GPU can spill into main memory on Windows. On the
-  # RTX 4090 (22.5 GB), two source views at 2048 rays per chunk left 15.1 GB
-  # free; at 8192 nothing stayed free and the frame rate fell from 0.93 to 0.39.
+  # full GPU can spill into main memory on Windows. On the RTX 4090 (22.5 GB),
+  # two source views at 2048 rays per chunk left 15.1 GB free; at 8192 nothing
+  # stayed free and the frame rate fell from 0.93 to 0.39.
   min_free_gpu_memory: 0.02

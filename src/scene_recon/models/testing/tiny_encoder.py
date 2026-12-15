@@ -15,7 +15,7 @@ class TinyConvEncoder(nn.Module):
     feature_offset = 0.5
     """Pixels by which the feature grid sits up and to the left of an even tiling of the image.
 
-    The stride-2 convolution (3x3, padding 1) centres feature j on pixel 2j,
+    The stride-2 convolution (3x3, padding 1) centers feature j on pixel 2j,
     at image coordinate 2j + 0.5, where an even tiling would put it at 2j + 1.
     Feature lookups pass this value to ``sample_features_at_pixels``.
     """
@@ -30,10 +30,10 @@ class TinyConvEncoder(nn.Module):
         """
         Args:
             num_features: Channels of the output feature map.
-            input_normalization: How input images are normalised; see
+            input_normalization: How input images are normalized; see
                 ``scene_recon.models.normalization``. This encoder is trained
                 from scratch, so it needs none; a pretrained one would use
-                the normalisation of its weights, e.g. ``"imagenet"``.
+                the normalization of its weights, e.g. ``"imagenet"``.
         """
         super().__init__()
         self.num_features = num_features

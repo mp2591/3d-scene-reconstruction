@@ -39,7 +39,7 @@ def test_unknown_name_lists_the_available_ones():
         _registry_with_one_widget().build({"name": "missing"})
 
 
-def test_misspelt_argument_is_reported_as_a_config_error():
+def test_misspelled_argument_is_reported_as_a_config_error():
     with pytest.raises(ConfigError, match="colour"):
         _registry_with_one_widget().build({"name": "simple", "size": 3, "colour": "blue"})
 

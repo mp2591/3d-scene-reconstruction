@@ -10,7 +10,7 @@ scene-recon run-suite --config configs/suites/smoke_suite.yaml
 
 The smoke suite finishes in a few minutes on a CPU and is the quickest way to
 see what a suite produces. [`configs/suites/proposal_comparison.yaml`](../configs/suites/proposal_comparison.yaml)
-is the comparison in the proposal, ready to run; its comments give the time
+is the main comparison of the project, ready to run; its comments give the time
 it takes. Every run in it trains with pixelNeRF's recipe, untuned
 ([running_on_a_gpu_server.md](running_on_a_gpu_server.md), "The training
 recipe"); `scripts/run_comparison.sh` runs it from start to finish.
@@ -72,7 +72,7 @@ model appears in several suites.
 **1. Every run is checked before anything starts.** For each run the config
 is validated, and everything the requested stages will need is built: the
 datasets (with their view indices checked), the loss, the metrics (including
-optional packages such as LPIPS), the optimiser and its parameter groups, and
+optional packages such as LPIPS), the optimizer and its parameter groups, and
 the model, which is checked against the pipeline's contract (see
 [writing_a_model.md](writing_a_model.md)), only with the checks its stages
 need (a model used only for evaluation and profiling may be fully frozen,
@@ -133,7 +133,7 @@ As a result:
 - **Changing evaluation settings** (say, adding LPIPS) evaluates every run
   again without retraining.
 - **Changing a trained run's training settings** (its model, seed, training
-  data, loss, rendering, optimisation or batch settings) is refused during the
+  data, loss, rendering, optimization or batch settings) is refused during the
   check, with a list of what changed: the checkpoint was not trained that way.
   Give the run a new name, or delete its directory to train it from scratch.
   Only settings that do not change the trained weights may change for an
@@ -316,7 +316,7 @@ from the trial's checkpoints.
 In a suite with `free_settings`, `--set` may change only the settings it
 lists; with `train_past_first_phase`, every run's budget must be larger
 than its first phase. A short trial of such a suite usually needs a suite
-file of its own. The proposal's
+file of its own. The main
 comparison has one, the same four runs for 50 steps, each scoring one test
 car. Its suite name differs, so it writes into
 `runs/trial/proposal_comparison_trial/`, never into the comparison's folder,

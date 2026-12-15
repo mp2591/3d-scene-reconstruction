@@ -4,9 +4,7 @@ Each scene is a single shaded sphere on a white background, rendered
 analytically from cameras on the upper hemisphere. It needs no files on disk,
 is fully deterministic, and is geometrically exact, which makes it a useful
 sanity check: if a model cannot learn these scenes, the problem is in the
-code and not in the data.
-
-This dataset is not part of the experiments in the proposal.
+code and not in the data. It is not used in the reported experiments.
 """
 
 from __future__ import annotations
@@ -32,7 +30,7 @@ _FOCAL_LENGTH_IN_IMAGE_WIDTHS = 1.2
 
 @DATASETS.register("synthetic_spheres")
 class SyntheticSpheresDataset(SceneDataset):
-    """Scenes that each contain one sphere of random size and colour."""
+    """Scenes that each contain one sphere of random size and color."""
 
     def __init__(self, num_scenes: int, num_views: int, image_size: int, seed: int) -> None:
         """
@@ -69,7 +67,7 @@ class SyntheticSpheresDataset(SceneDataset):
 
         Returns:
             ``(radius, base_color, poses)``: the sphere's radius, its base
-            colour of shape (3,), and the camera-to-world poses of all views
+            color of shape (3,), and the camera-to-world poses of all views
             with shape (num_views, 4, 4).
         """
         # Seeding from the scene index makes every call return the same
@@ -126,9 +124,9 @@ def _sample_hemisphere_poses(num_views: int, generator: torch.Generator) -> Tens
 
 
 def _render_sphere(cameras: Cameras, image_size: int, radius: float, base_color: Tensor) -> Tensor:
-    """Render a sphere centred at the origin by intersecting it with every pixel's ray.
+    """Render a sphere centered at the origin by intersecting it with every pixel's ray.
 
-    The surface colour blends the scene's base colour with a colour derived
+    The surface color blends the scene's base color with a color derived
     from the surface normal, so different sides of the sphere look different
     and the views are only consistent with one 3D arrangement.
 

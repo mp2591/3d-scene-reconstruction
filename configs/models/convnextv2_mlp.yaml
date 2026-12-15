@@ -1,7 +1,7 @@
 # ConvNeXt V2-T with the pixelNeRF-style MLP decoder.
 #
 # Both encoders of the ablation start from their authors' published
-# self-supervised weights, learnt on ImageNet-1k without labels: FCMAE (a
+# self-supervised weights, learned on ImageNet-1k without labels: FCMAE (a
 # masked autoencoder) here, MAE for the Hiera-T weights of hiera_mlp.yaml.
 # Neither has seen labels or more data than the other. Their pretraining
 # recipes still differ (masking, length, augmentation), so the ablation

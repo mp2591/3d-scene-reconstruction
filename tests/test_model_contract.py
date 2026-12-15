@@ -45,14 +45,14 @@ def test_testing_model_passes(smoke_config: Config):
     check_model_contract(build_model(smoke_config))
 
 
-def test_colours_outside_zero_to_one_are_reported():
-    class UnboundedColour(_MinimalModel):
+def test_colors_outside_zero_to_one_are_reported():
+    class UnboundedColor(_MinimalModel):
         def query_field(self, scene_encoding, points, view_directions, level):
             field = super().query_field(scene_encoding, points, view_directions, level)
             return FieldOutput(rgb=field.rgb * 5.0, density=field.density)
 
     with pytest.raises(ModelContractError, match=r"rgb must lie in \[0, 1\]"):
-        check_model_contract(UnboundedColour())
+        check_model_contract(UnboundedColor())
 
 
 def test_negative_density_is_reported():
@@ -188,7 +188,7 @@ def test_the_check_leaves_no_gradients_and_restores_the_mode():
     assert all(parameter.grad is None for parameter in model.parameters())
 
 
-# ---------------------------------------------------------------- stage-aware checks (R6)
+# ---------------------------------------------------------------- stage-aware checks
 
 
 class _FrozenModel(_MinimalModel):
@@ -244,7 +244,7 @@ def test_a_parameter_used_only_with_two_views_passes_when_two_view_training_is_c
         check_model_contract(_TwoViewFusion(), training_view_counts=[1, 3])
 
 
-# ---------------------------------------------------------------- models without parameters (#3 N2)
+# ---------------------------------------------------------------- models without parameters
 
 
 class _AnalyticSphere(_OracleSphereModel):
@@ -276,7 +276,6 @@ if "random_buffer_test_model" not in MODELS.names():
 
 
 def test_a_parameterless_model_passes_the_inference_check():
-    """The review's direct reproduction."""
     model = _OracleSphereModel(0.5, torch.tensor([0.4, 0.5, 0.6]))
     assert list(model.parameters()) == []
 
@@ -319,7 +318,7 @@ def test_a_trainable_model_without_a_checkpoint_is_not_evaluated(smoke_config: C
 
 
 def test_a_model_with_random_fixed_values_is_evaluated_reproducibly(smoke_config: Config):
-    """The caveat of the validation comment on #3: random buffers, drawn whenever the model is built."""
+    """A model whose buffers are drawn at random whenever it is built still scores the same each time."""
     config = parse_config({**smoke_config.raw, "model": {"name": "random_buffer_test_model"}})
 
     first = run_evaluation(config)

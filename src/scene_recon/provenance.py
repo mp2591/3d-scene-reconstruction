@@ -1,42 +1,26 @@
-"""Which experiment produced a result, and whether a saved result is still valid.
+"""Check which experiment produced a result, and whether a saved result is still valid.
 
-A number in the suite report must describe the experiment that actually
-produced it. This module answers three questions, for every command and for
-the suite alike:
+This module answers three questions:
 
-1. **May this checkpoint be used with this config?**
-   ``check_checkpoint_matches_config``. Every checkpoint stores the config
-   it was trained with. The settings that determine the trained weights (its
-   *training identity*: seed, training data, model, loss, rendering,
-   optimisation and batch settings) must be exactly the same in the config
-   that resumes, evaluates or profiles it. Only the settings in
-   ``CONTINUATION_SETTINGS`` may change, such as a larger step budget or
-   another device. To train with different settings, start a new run.
-   The checkpoint must also have been written by code with the current
-   ``COMPATIBILITY_VERSION`` (see ``scene_recon.checkpoints``): the same
-   config can mean different weights after a code change.
+1. Can this checkpoint be used with this config?
+   (``check_checkpoint_matches_config``). The settings that determine the
+   trained weights (seed, training data, model, loss, rendering, optimization
+   and batch settings) must match the config the checkpoint was trained with.
+   Only the settings in ``CONTINUATION_SETTINGS``, such as the step budget or
+   the device, may change. The checkpoint must also have the current
+   ``COMPATIBILITY_VERSION``.
+2. Does a saved evaluation still describe the run? (``evaluation_status``).
+   Only if it was made from the same checkpoint file (by SHA-256 hash), with
+   the current measurement settings and ``COMPATIBILITY_VERSION``. A model
+   without trainable parameters has no checkpoint, so its evaluation records
+   the model config and a hash of its weights instead
+   (``untrained_model_record``).
+3. Does a saved profile still describe the run? (``profile_status``). Only if
+   it was made with the current model, rendering and profiling settings and
+   ``COMPATIBILITY_VERSION``, on the same kind of device and software.
 
-2. **Does a saved evaluation still describe the run?** ``evaluation_status``.
-   Only if it was made from the very same checkpoint file, identified by the
-   SHA-256 hash of its content, with the current measurement settings and
-   the current ``COMPATIBILITY_VERSION``.
-
-   A model without trainable parameters (frozen, or analytic) cannot be
-   trained and has no checkpoint; it is evaluated as built, and its
-   evaluation records the model's config and a hash of its weights instead
-   (``untrained_model_record``). Both are needed: an analytic model may have
-   no weights at all, so only its config tells two versions apart. The model
-   is built seeded with ``experiment.seed`` (``build_seeded_model``), so that
-   rebuilding it for this check gives the same weights, even if it fills
-   frozen layers or buffers with random values.
-
-3. **Does a saved profile still describe the run?** ``profile_status``.
-   Only if it was made with the current model, rendering and profiling
-   settings and ``COMPATIBILITY_VERSION``, on the same kind of device with
-   the same software.
-
-The suite uses 2 and 3 to decide what to redo, and the report uses them to
-leave out-of-date results out of its tables and plots.
+The suite uses 2 and 3 to decide what to redo, and the report leaves
+out-of-date results out of its tables and plots.
 """
 
 from __future__ import annotations
@@ -79,10 +63,9 @@ CONTINUATION_SETTINGS = (
     "data.val",
     "data.test",
 )
-"""Settings that may differ between a checkpoint's training and its later use.
+"""Settings that may change after training without affecting the trained weights.
 
-None of them changes the trained weights: they control how long training
-runs, where and how fast it runs, and how the result is measured.
+They control how long and where training runs, and how the result is measured.
 """
 
 _NOT_SET = "(not set)"
@@ -92,7 +75,7 @@ _NOT_SET = "(not set)"
 
 
 def training_identity(raw_config: dict[str, Any]) -> dict[str, Any]:
-    """The settings of a config that determine the trained weights, as dotted names."""
+    """Return the settings of a config that determine the trained weights, as dotted names."""
     return {
         name: value
         for name, value in flatten_settings(raw_config).items()
@@ -101,11 +84,11 @@ def training_identity(raw_config: dict[str, Any]) -> dict[str, Any]:
 
 
 def check_checkpoint_matches_config(checkpoint_path: Path, config: Config) -> None:
-    """Refuse to continue, evaluate or profile a checkpoint with settings it was not trained with.
+    """Refuse to use a checkpoint with settings it was not trained with.
 
     Raises:
-        ConfigError: If the checkpoint was written with another ``COMPATIBILITY_VERSION``,
-            or listing every setting that differs, with the trained and the requested value.
+        ConfigError: If the checkpoint has another ``COMPATIBILITY_VERSION``, or if
+            any setting differs (the message lists the trained and requested values).
     """
     check_checkpoint_is_compatible(checkpoint_path)
     trained = training_identity(read_checkpoint_config(checkpoint_path))
@@ -128,7 +111,7 @@ def check_checkpoint_matches_config(checkpoint_path: Path, config: Config) -> No
 
 
 def check_checkpoint_is_compatible(checkpoint_path: Path) -> None:
-    """Refuse a checkpoint whose trained weights the current code would use differently.
+    """Refuse a checkpoint that the current code would use differently.
 
     Raises:
         ConfigError: If the checkpoint's ``COMPATIBILITY_VERSION`` is not the code's.
@@ -152,29 +135,27 @@ def check_checkpoint_is_compatible(checkpoint_path: Path) -> None:
 
 
 def check_training_data_unchanged(checkpoint_path: Path, train_scenes: SceneDataset) -> None:
-    """Refuse to continue training on data other than the data the checkpoint was trained on.
+    """Refuse to continue training on other data than the checkpoint was trained on.
 
-    The config can name the same directory while its content changed (e.g.
-    a re-extracted or resized copy of the dataset); the fingerprint notices.
+    The data fingerprint also catches a changed dataset in the same folder, for
+    example a resized copy.
     """
     check_training_fingerprint(checkpoint_path, train_scenes.fingerprint)
 
 
 def check_training_fingerprint(checkpoint_path: Path, current_fingerprint: Callable[[], dict]) -> None:
-    """``check_training_data_unchanged`` for a training split whose fingerprint is given.
+    """Same as ``check_training_data_unchanged``, but with a precomputed fingerprint.
 
-    For checking many checkpoints against one split: its fingerprint, which
-    reads every file's metadata, can then be computed once. It is asked for
-    only if the checkpoint records the data it was trained on.
+    This is used when many checkpoints are checked against one split, so the
+    fingerprint is computed only once.
     """
     trained_on = read_checkpoint_training_data(checkpoint_path)
-    if trained_on is None:  # a checkpoint from before fingerprints were recorded
+    if trained_on is None:  # older checkpoint without a data fingerprint
         return
     current = _canonical(current_fingerprint())
     if set(trained_on) != set(current):
-        # E.g. an SRN checkpoint from before content hashing ("files_sha256"):
-        # its fingerprint cannot tell whether the content is the same, so the
-        # current files cannot be trusted to be the ones it was trained on.
+        # For example an SRN checkpoint from before content hashing ("files_sha256"):
+        # its fingerprint cannot show that the files are unchanged.
         raise ConfigError(
             f"{checkpoint_path} records its training data in an older fingerprint format "
             f"({_show(trained_on)}), which cannot confirm that the training split still holds the same "
@@ -189,15 +170,15 @@ def check_training_fingerprint(checkpoint_path: Path, current_fingerprint: Calla
 
 
 def checkpoint_digest(path: Path) -> str:
-    """SHA-256 of a checkpoint file's content, which identifies exactly which weights it holds."""
+    """Return the SHA-256 hash of a checkpoint file's content."""
     status = path.stat()
     return _file_digest(str(path.resolve()), status.st_size, status.st_mtime_ns)
 
 
 @functools.lru_cache(maxsize=64)
 def _file_digest(path: str, size: int, modified_ns: int) -> str:
-    # Size and modification time are part of the cache key only so that a
-    # file is not hashed twice within one process; the digest is of the content.
+    # Size and modification time are only in the cache key to avoid hashing a
+    # file twice in one process. The digest itself is of the content.
     digest = hashlib.sha256()
     with open(path, "rb") as file:
         for block in iter(lambda: file.read(1 << 20), b""):
@@ -206,12 +187,12 @@ def _file_digest(path: str, size: int, modified_ns: int) -> str:
 
 
 def untrained_model_record(config: Config, model: Any) -> dict[str, Any]:
-    """What identifies a model evaluated as built: its config and its weights."""
+    """Return what identifies a model evaluated as built: its config and a hash of its weights."""
     return _canonical({"config": config.raw["model"], "weights_sha256": weights_sha256(model)})
 
 
 def checkpoint_record(checkpoint_path: Path, progress: TrainingProgress) -> dict[str, Any]:
-    """What a result file records about the checkpoint it was made from."""
+    """Return what a result file records about the checkpoint it was made from."""
     return {
         "path": str(checkpoint_path),
         "sha256": checkpoint_digest(checkpoint_path),
@@ -224,13 +205,10 @@ def checkpoint_record(checkpoint_path: Path, progress: TrainingProgress) -> dict
 
 
 def evaluation_settings(config: Config) -> dict[str, Any]:
-    """The settings and test data, besides the weights, that determine evaluation results.
+    """Return the settings and test data, besides the weights, that determine evaluation results.
 
-    A trained run is evaluated at the float32 precision it was trained with (it is
-    part of its training identity); it is recorded here for models evaluated as built.
-    ``evaluation.metric_batch_size`` is left out: it changes the scores by rounding
-    only, so lowering it after scoring ran out of memory keeps the evaluations
-    already made.
+    ``evaluation.metric_batch_size`` is left out because it only changes the
+    scores by rounding.
     """
     evaluation = {name: value for name, value in config.raw["evaluation"].items() if name != "metric_batch_size"}
     return _canonical(
@@ -246,11 +224,10 @@ def evaluation_settings(config: Config) -> dict[str, Any]:
 
 
 def profiling_settings(config: Config) -> dict[str, Any]:
-    """The settings, workload and hardware that determine a speed measurement.
+    """Return the settings, workload and hardware that determine a speed measurement.
 
-    The workload is identified by the test data itself, not only its config:
-    the same config can point to images of another resolution, which changes
-    how many rays a frame has.
+    The workload includes the test data itself, since the same config can point
+    to images of another resolution.
     """
     test_scenes = build_dataset(config, "test")
     return _canonical(
@@ -292,7 +269,7 @@ class OutputStatus:
 
 
 def evaluation_status(config: Config) -> OutputStatus:
-    """Whether the run's ``evaluation.json`` was made from its current checkpoint with the current settings."""
+    """Check whether the run's ``evaluation.json`` was made from its current checkpoint and settings."""
     files = RunFiles(config.run_dir)
     content, problem = _read_result(files.evaluation, required_keys=("checkpoint", "settings", "protocols"))
     if problem is not None:
@@ -319,7 +296,7 @@ def evaluation_status(config: Config) -> OutputStatus:
 
 
 def profile_status(config: Config) -> OutputStatus:
-    """Whether the run's ``profile.json`` was made with the current settings on the current kind of device."""
+    """Check whether the run's ``profile.json`` was made with the current settings and kind of device."""
     files = RunFiles(config.run_dir)
     content, problem = _read_result(files.profile, required_keys=("settings", "parameters", "rendering"))
     if problem is not None:
@@ -349,7 +326,7 @@ def _read_result(path: Path, required_keys: tuple[str, ...]) -> tuple[dict[str, 
 
 
 def _canonical(value: Any) -> Any:
-    """A JSON round trip, so values compare equal to what a results file records (lists, not tuples)."""
+    """Round-trip a value through JSON so it compares equal to what a result file stores (lists, not tuples)."""
     return json.loads(json.dumps(value))
 
 

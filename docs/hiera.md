@@ -2,7 +2,7 @@
 
 Two parts that plug into `pixel_aligned_nerf`, the pixelNeRF-style model
 (project each 3D point into the source views, read the image features
-there, decode them into colour and density):
+there, decode them into color and density):
 
 - **`hiera`**, the Hiera-T image encoder, pretrained as a masked autoencoder;
 - **`hiera_transformer`**, a decoder that follows pixelNeRF's decoder but
@@ -92,8 +92,8 @@ download, cached after the first time.)
 
 | Step | What happens |
 |---|---|
-| Normalise | ImageNet mean and standard deviation, as the weights expect. |
-| Tokens | A 7x7 convolution with stride 4: one 96-channel token per 4x4 pixels, plus the learnt position embedding (resized from the 56x56 grid of pretraining to the image's grid). |
+| Normalize | ImageNet mean and standard deviation, as the weights expect. |
+| Tokens | A 7x7 convolution with stride 4: one 96-channel token per 4x4 pixels, plus the learned position embedding (resized from the 56x56 grid of pretraining to the image's grid). |
 | Stage 1 (1 block) | Attention within mask units: 8x8 tokens = 32x32 pixels. 96 channels, 1/4 resolution. |
 | Stage 2 (2 blocks) | Queries max-pooled 2x2; attention within mask units. 192 channels, 1/8. |
 | Stage 3 (7 blocks) | Pooled again. The first block, which pools, still attends within mask units (as in the official code, the kind of attention changes one block after the stage); the other six attend globally. 384 channels, 1/16. |
@@ -101,8 +101,7 @@ download, cached after the first time.)
 | Fuse (adapter) | Stage 2, 3 and 4 outputs resized bilinearly to the 1/4 grid, stacked with stage 1 (1,440 channels), 1x1 convolution to `num_features`. |
 
 `stage_depths: [1, 2, 7]` builds only stages 1 to 3 (stacked to 672
-channels), the encoder of the first Hiera runs, for comparing the model with
-and without the fourth stage.
+channels), for comparing the model with and without the fourth stage.
 
 Parameters of the four models (`num_features: 256`):
 
@@ -124,7 +123,7 @@ checks that this order pools correctly and forms 32x32-pixel mask units.
 ## Decoder: the Hiera transformer (`hiera_transformer`)
 
 pixelNeRF's decoder turns what each source view shows of a 3D point into the
-point's colour and density: a few fully connected blocks on each view alone,
+point's color and density: a few fully connected blocks on each view alone,
 an average over the views, a few more blocks, one output layer. Every point
 is decoded on its own. The Hiera transformer decoder keeps this plan and its
 inputs, and replaces each fully connected block with a transformer block
@@ -135,9 +134,9 @@ local groups first, then pooling and attention across everything.
 | Step | What happens | Config |
 |---|---|---|
 | 1. Input layer | As pixelNeRF's: the image feature at the point, the point's position (with sines and cosines) and the ray's direction, both in the source camera's frame, mapped to `width` channels. | `width: 256`, `num_frequencies: 6` |
-| 2. Local blocks, each view alone | Every sample attends to the samples in its group of `window_size` neighbours along the ray, as Hiera's first stages attend within a mask unit. | `local_depth: 3`, `window_size: 8` |
+| 2. Local blocks, each view alone | Every sample attends to the samples in its group of `window_size` neighbors along the ray, as Hiera's first stages attend within a mask unit. | `local_depth: 3`, `window_size: 8` |
 | 3. Average over the views | As pixelNeRF's, so any number of views works. Like pixelNeRF's, it includes views that cannot see the point. | |
-| 4. Pooled blocks | Neighbouring pairs of samples are merged into one token (a learnt linear map of the pair), the merged tokens attend across the whole ray, and each is copied back to its two samples and combined with their own tokens. Hiera likewise pools its tokens and attends globally in its later stages. | `global_depth: 2` |
+| 4. Pooled blocks | Neighboring pairs of samples are merged into one token (a learned linear map of the pair), the merged tokens attend across the whole ray, and each is copied back to its two samples and combined with their own tokens. Hiera likewise pools its tokens and attends globally in its later stages. | `global_depth: 2` |
 | 5. Output layer | Red, green, blue (sigmoid) and density (softplus), as pixelNeRF's. | |
 
 Every block is a standard pre-norm transformer block: multi-head
@@ -161,10 +160,10 @@ and fine), as the MLP decoder does.
   `mlp` and `transformer` models differ in the blocks alone.
 - **No separate position along the ray**: each sample's input already
   holds its position in the source camera's frame, its depth included.
-- **Merging along the ray** is a learnt linear map of each pair of samples
+- **Merging along the ray** is a learned linear map of each pair of samples
   (as in Swin's patch merging), not Hiera's max-pooling. A ray with an odd
   number of samples has its last sample merged with zeros.
-- **One output layer** for colour and density together, as pixelNeRF's.
+- **One output layer** for color and density together, as pixelNeRF's.
 
 ## Training
 

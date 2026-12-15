@@ -1,7 +1,7 @@
 """A result must describe the experiment that produced it.
 
-Each test reproduces a scenario from the repository review in which a result
-could be attributed to the wrong training settings, checkpoint or device.
+Each test sets up a case in which a result could be attributed to the
+wrong training settings, checkpoint or device.
 """
 
 import zipfile
@@ -39,7 +39,7 @@ def _with_normalization(config: Config, name: str) -> Config:
     return parse_config({**config.raw, "model": model})
 
 
-# ---------------------------------------------------------------- training identity (F1)
+# ---------------------------------------------------------------- training identity
 
 
 @pytest.mark.parametrize(
@@ -94,7 +94,7 @@ def test_training_identity_ignores_only_continuation_settings(smoke_config: Conf
     assert "experiment.device" not in identity and "data.test.seed" not in identity
 
 
-# ---------------------------------------------------------------- evaluation freshness (F2)
+# ---------------------------------------------------------------- evaluation freshness
 
 
 def test_an_evaluation_of_another_checkpoint_at_the_same_step_is_not_reused(smoke_config: Config, tmp_path: Path):
@@ -151,7 +151,7 @@ def _evaluate_with_nan(real_evaluate):
     return evaluate
 
 
-# ---------------------------------------------------------------- profiling freshness (F9)
+# ---------------------------------------------------------------- profiling freshness
 
 
 def test_a_profile_from_another_device_is_stale(smoke_config: Config):
@@ -164,7 +164,7 @@ def test_a_profile_from_another_device_is_stale(smoke_config: Config):
     assert profile_status(on_gpu).state == "stale"
 
 
-# ---------------------------------------------------------------- dataset identity (I4)
+# ---------------------------------------------------------------- dataset identity
 
 
 def _pretend_the_data_changed(monkeypatch) -> None:
@@ -206,17 +206,17 @@ def test_results_record_the_data_they_came_from(smoke_config: Config):
     assert report["settings"]["test_data_fingerprint"]["seed"] == 2
 
 
-# ---------------------------------------------------------------- profiling workload (R8)
+# ---------------------------------------------------------------- profiling workload
 
 
 def test_a_profile_is_stale_after_the_images_are_replaced_by_larger_ones(srn_config: Config):
-    """The review's reproduction: 8x8 images replaced by 16x16 ones at the same paths, config unchanged."""
+    """8x8 images replaced by 16x16 ones at the same paths, config unchanged."""
     run_profiling(srn_config)
     assert profile_status(srn_config).is_current
 
     test_dir = Path(srn_config.data["test"]["split_dir"])
     for image in test_dir.glob("*/rgb/*.png"):
-        write_srn_image(image, image_size=16, grey_level=50)
+        write_srn_image(image, image_size=16, gray_level=50)
 
     status = profile_status(srn_config)
     assert status.state == "stale" and "test data" in status.reason
@@ -224,7 +224,7 @@ def test_a_profile_is_stale_after_the_images_are_replaced_by_larger_ones(srn_con
     assert profile_status(srn_config).is_current
 
 
-# ---------------------------------------------------------------- older fingerprint formats (#3 compatibility note)
+# ---------------------------------------------------------------- older fingerprint formats
 
 
 def test_a_checkpoint_with_an_older_fingerprint_format_is_explained_not_called_different_data(srn_config: Config):
@@ -247,7 +247,7 @@ def test_a_checkpoint_with_an_older_fingerprint_format_is_explained_not_called_d
     assert evaluation_status(srn_config).is_current
 
 
-# ---------------------------------------------------------------- code compatibility (review F19)
+# ---------------------------------------------------------------- code compatibility
 
 
 def _rewrite_checkpoint_version(checkpoint: Path, version: int | None) -> None:
@@ -281,7 +281,7 @@ def test_a_checkpoint_from_older_code_is_refused_everywhere(srn_config: Config, 
 
 @pytest.mark.parametrize("version", [2, 3, 4])
 def test_a_checkpoint_of_a_retired_version_is_refused(smoke_config: Config, version: int):
-    """Version 2 (review F64) and 3 (the first object-box rule, review F196) trained differently."""
+    """Versions 2 and 3 (the first object-box rule) trained differently."""
     from scene_recon.stages import check_run_can_start
 
     assert COMPATIBILITY_VERSION > 4
@@ -313,7 +313,7 @@ def test_results_from_older_code_are_out_of_date(smoke_config: Config, monkeypat
         assert status.state == "stale" and "older version of the code" in status.reason
 
 
-# ---------------------------------------------------------------- starting weights (review B(b))
+# ---------------------------------------------------------------- starting weights
 
 
 def test_checkpoints_record_the_pretrained_weights_the_run_started_from(smoke_config: Config, monkeypatch):
@@ -336,7 +336,7 @@ def test_checkpoints_record_the_pretrained_weights_the_run_started_from(smoke_co
 def test_a_weights_record_a_checkpoint_could_not_hold_is_refused_before_training(
     smoke_config: Config, monkeypatch, part: str
 ):
-    """Review F44 and F58: suite preflight and check-model find it in any part of the model."""
+    """Suite preflight and check-model find it in any part of the model."""
     from scene_recon.models.testing.tiny_decoder import TinyPooledMLPDecoder
     from scene_recon.models.testing.tiny_encoder import TinyConvEncoder
     from scene_recon.stages import check_model, check_run_can_start
@@ -359,11 +359,11 @@ def test_a_model_that_starts_from_random_values_records_no_pretrained_weights(sm
     assert read_checkpoint_starting_weights(RunFiles(smoke_config.run_dir).checkpoint) == {}
 
 
-# ---------------------------------------------------------------- software versions (review F13)
+# ---------------------------------------------------------------- software versions
 
 
 def test_the_evaluation_software_record_lists_every_installed_package():
-    """Review F66 and F67: also packages nobody names, such as SciPy inside scikit-image's SSIM."""
+    """Including packages nobody names, such as SciPy inside scikit-image's SSIM."""
     from scene_recon.environment import evaluation_software
 
     software = evaluation_software(torch.device("cpu"))
@@ -396,16 +396,16 @@ NOT_UTF8 = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
     [
         _BrokenDistribution(NOT_UTF8),
         _BrokenDistribution(OSError("unreadable")),
-        _BrokenDistribution(zipfile.BadZipFile("Bad CRC-32")),  # review F86: a zipped package
+        _BrokenDistribution(zipfile.BadZipFile("Bad CRC-32")),  # a zipped package
         _BrokenDistribution(name=None),
         _BrokenDistribution(name="not a name"),
-        _BrokenDistribution(version="\n"),  # review F83: a blank continuation line after "Version:"
+        _BrokenDistribution(version="\n"),  # a blank continuation line after "Version:"
         _BrokenDistribution(version=None),
     ],
     ids=["not_utf8", "unreadable", "bad_archive", "no_name", "invalid_name", "blank_version", "no_version"],
 )
 def test_an_unreadable_package_makes_the_package_list_unknown(monkeypatch, caplog, broken):
-    """Review F77, F83 and F86: the package list is marked unknown, and the package named."""
+    """The package list is marked unknown, and the package is named."""
     from scene_recon import environment as environment_module
 
     monkeypatch.setattr(environment_module.importlib.metadata, "distributions", lambda: [broken])
@@ -418,7 +418,7 @@ def test_an_unreadable_package_makes_the_package_list_unknown(monkeypatch, caplo
 def test_a_failing_list_of_installed_packages_makes_the_package_list_unknown(
     monkeypatch, caplog, packages_listed_first
 ):
-    """Review F93: the warning blames no package, not even the healthy one listed just before."""
+    """The warning blames no package, not even the healthy one listed just before."""
     from scene_recon import environment as environment_module
 
     healthy = _BrokenDistribution(name="healthy")
@@ -444,7 +444,7 @@ class _HiddenFolder(_BrokenDistribution):
 
 
 def test_a_package_is_listed_even_if_its_folder_cannot_be_named(monkeypatch, caplog):
-    """Review F100: the folder is looked up only for a warning, and the lookup never fails."""
+    """The folder is looked up only for a warning, and the lookup never fails."""
     from scene_recon import environment as environment_module
 
     monkeypatch.setattr(environment_module.importlib.metadata, "distributions", lambda: [_HiddenFolder()])
@@ -456,7 +456,7 @@ def test_a_package_is_listed_even_if_its_folder_cannot_be_named(monkeypatch, cap
 
 
 def test_a_package_finder_that_lists_nothing_does_not_cut_the_list_short(monkeypatch, caplog):
-    """Review F101: None from a broken finder makes the package list unknown, never shorter."""
+    """None from a broken finder makes the package list unknown, never shorter."""
     from scene_recon import environment as environment_module
 
     monkeypatch.setattr(environment_module.importlib.metadata, "distributions", lambda: [_BrokenDistribution(), None])
@@ -466,7 +466,7 @@ def test_a_package_finder_that_lists_nothing_does_not_cut_the_list_short(monkeyp
 
 
 def test_an_evaluation_is_written_when_package_metadata_cannot_be_read(smoke_config: Config, monkeypatch):
-    """Review F77 and F85: the scores are kept; only the package list is unknown."""
+    """The scores are kept; only the package list is unknown."""
     from scene_recon import environment as environment_module
 
     Trainer(smoke_config).train()
@@ -494,7 +494,7 @@ def test_the_cpu_model_is_read_from_the_operating_system():
 
 
 def test_a_device_whose_model_cannot_be_named_is_recorded_as_unknown(monkeypatch):
-    """Review F76: never a label several devices could share."""
+    """Never a label several devices could share."""
     from scene_recon import environment as environment_module
 
     assert environment_module.device_model(torch.device("mps")) is None
@@ -543,7 +543,7 @@ def damaged_timm_metadata(monkeypatch):
 def test_an_update_of_timm_is_seen_when_its_metadata_cannot_be_read(
     smoke_config: Config, monkeypatch, damaged_timm_metadata
 ):
-    """Review F92: the version comes from the module itself, so an update still makes the saved speed stale."""
+    """The version comes from the module itself, so an update still makes the saved speed stale."""
     import timm
 
     run_profiling(smoke_config)
@@ -557,7 +557,7 @@ def test_an_update_of_timm_is_seen_when_its_metadata_cannot_be_read(
 def test_a_speed_is_measured_again_while_the_version_of_timm_cannot_be_read(
     smoke_config: Config, monkeypatch, damaged_timm_metadata
 ):
-    """Review F92: neither the metadata nor the module gives a version, so no saved speed can be checked."""
+    """Neither the metadata nor the module gives a version, so no saved speed can be checked."""
     from scene_recon import environment as environment_module
 
     real_import = environment_module.importlib.import_module

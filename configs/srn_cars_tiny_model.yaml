@@ -1,6 +1,6 @@
-# The testing model on the real dataset, with the training settings of the
-# proposal. Its purpose is to check the full pipeline on ShapeNet-SRN Cars
-# before the real architectures exist.
+# The small testing model on the real dataset, with the full training
+# settings. It checks the whole pipeline on ShapeNet-SRN Cars with a model
+# that is quick to train.
 #
 # This is also the template for real experiments: copy this file, replace the
 # model entry in `base` with your own model file (or write a `model:` section

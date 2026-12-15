@@ -39,7 +39,7 @@ class ConvNeXtV2Encoder(nn.Module):
                 two recipes still differ in their details.
             pretrained: Start from pretrained weights. Use False for quick tests.
             num_features: Channels of the output feature map.
-            input_normalization: How images are normalised first. ConvNeXt V2 expects
+            input_normalization: How images are normalized first. ConvNeXt V2 expects
                 "imagenet".
         """
         super().__init__()

@@ -35,7 +35,7 @@ from scene_recon.training import Trainer
 CONFIG_DIR = Path(__file__).parent.parent / "configs"
 
 THREE_STAGES = (1, 2, 7)
-"""Hiera-T without its fourth stage: the encoder of the first Hiera runs."""
+"""Hiera-T without its fourth stage."""
 
 
 @pytest.fixture
@@ -376,39 +376,39 @@ def test_a_weights_entry_that_is_not_a_tensor_is_a_config_error(tmp_path: Path):
 
 
 def _coordinate_ramp(size: int) -> Tensor:
-    """An image whose red value is each pixel's x coordinate and green its y (pixel centres at i + 0.5)."""
-    centres = torch.arange(size, dtype=torch.float32) + 0.5
-    return torch.stack([centres.expand(size, size), centres[:, None].expand(size, size), torch.zeros(size, size)])
+    """An image whose red value is each pixel's x coordinate and green its y (pixel centers at i + 0.5)."""
+    centers = torch.arange(size, dtype=torch.float32) + 0.5
+    return torch.stack([centers.expand(size, size), centers[:, None].expand(size, size), torch.zeros(size, size)])
 
 
-def _token_centres(encoder: HieraEncoder, size: int) -> Tensor:
+def _token_centers(encoder: HieraEncoder, size: int) -> Tensor:
     """A feature map holding the image coordinates (x, y) each Hiera token is computed around. Shape (1, 2, size/4, size/4)."""
     convolution = encoder.backbone.patch_embed.proj
     with torch.no_grad():
         convolution.weight.zero_()
         convolution.bias.zero_()
-        centre = convolution.kernel_size[0] // 2
-        convolution.weight[0, 0, centre, centre] = 1.0  # copy the red value of the kernel's centre pixel
-        convolution.weight[1, 1, centre, centre] = 1.0  # and its green value
+        center = convolution.kernel_size[0] // 2
+        convolution.weight[0, 0, center, center] = 1.0  # copy the red value of the kernel's center pixel
+        convolution.weight[1, 1, center, center] = 1.0  # and its green value
         return encoder.backbone.patch_embed(_coordinate_ramp(size)[None])[:, :2]
 
 
 def _camera_seeing(pixels: Tensor, size: int) -> tuple[Cameras, Tensor]:
     """A camera at the origin looking along +z, and points at depth 1 that it sees at ``pixels`` (N, 2)."""
-    focal, centre = 100.0, size / 2
-    intrinsics = torch.tensor([[focal, 0, centre], [0, focal, centre], [0, 0, 1]])
+    focal, center = 100.0, size / 2
+    intrinsics = torch.tensor([[focal, 0, center], [0, focal, center], [0, 0, 1]])
     cameras = Cameras(torch.eye(4).expand(1, 1, 4, 4).clone(), intrinsics.expand(1, 1, 3, 3).clone())
-    points = torch.cat([(pixels - centre) / focal, torch.ones(len(pixels), 1)], dim=-1)
+    points = torch.cat([(pixels - center) / focal, torch.ones(len(pixels), 1)], dim=-1)
     return cameras, points
 
 
-# Points in the image interior, away from token centres and from the border.
+# Points in the image interior, away from token centers and from the border.
 _PIXELS = torch.tensor([[40.5, 64.5], [42.0, 10.0], [100.25, 77.0]])
 
 
 def test_feature_offset_lines_hiera_tokens_up_with_the_pixels_they_were_computed_from():
     encoder = HieraEncoder(weights=None, num_features=16)
-    tokens = _token_centres(encoder, 128)
+    tokens = _token_centers(encoder, 128)
 
     sampled = sample_features_at_pixels(tokens[:, None], (_PIXELS + encoder.feature_offset)[None, None], (128, 128))
 
@@ -431,7 +431,7 @@ def test_pixel_aligned_nerf_reads_hiera_features_aligned():
     )
     model.decoder = _RecordFeatures()
     cameras, points = _camera_seeing(_PIXELS, 128)
-    scene = _SceneEncoding(_token_centres(model.encoder, 128)[:, None], cameras, (128, 128))
+    scene = _SceneEncoding(_token_centers(model.encoder, 128)[:, None], cameras, (128, 128))
 
     with torch.no_grad():
         model.query_field(scene, points[None, :, None], torch.tensor([[[0.0, 0.0, 1.0]]]).expand(1, len(_PIXELS), 3), "coarse")
@@ -492,7 +492,7 @@ _A_HASH = "0" * 64
 
 
 class _Key(str, enum.Enum):
-    """Equal to the plain strings, but a checkpoint read with weights_only=True cannot hold them (review F57)."""
+    """Equal to the plain strings, but a checkpoint read with weights_only=True cannot hold them."""
 
     SOURCE = "source"
     SHA256 = "sha256"
@@ -514,7 +514,7 @@ class _Key(str, enum.Enum):
 def test_an_encoder_whose_adapter_or_weights_record_is_malformed_is_refused(
     attribute: str, value, monkeypatch: pytest.MonkeyPatch
 ):
-    """Review F44: caught when the model is built, not when the checkpoint is read back."""
+    """Caught when the model is built, not when the checkpoint is read back."""
     monkeypatch.setitem(ENCODERS._classes, "malformed", _encoder_class({**_ENCODER_ATTRIBUTES, attribute: value}))
 
     with pytest.raises(ConfigError, match="The encoder 'malformed' has"):
@@ -530,7 +530,7 @@ def test_a_malformed_weights_record_outside_the_encoder_is_refused_too():
 
 
 def test_the_collected_weights_record_is_a_copy():
-    """Review F57: a part changing its record later does not change what the run recorded."""
+    """A part changing its record later does not change what the run recorded."""
     part = nn.Linear(2, 2)
     part.pretrained_weights = {"source": "weights/part.pth", "sha256": _A_HASH}
     recorded = pretrained_weights_of(nn.Sequential(part))
@@ -541,7 +541,6 @@ def test_the_collected_weights_record_is_a_copy():
 
 
 def test_the_weights_hash_works_for_every_data_type_and_ignores_creation_order():
-    """Review F48."""
     first, second = nn.Linear(2, 2), nn.Linear(2, 2)
     one_way, other_way = nn.Module(), nn.Module()
     one_way.a, one_way.b = first, second
@@ -553,7 +552,7 @@ def test_the_weights_hash_works_for_every_data_type_and_ignores_creation_order()
     one_way.to(torch.bfloat16)  # other_way holds the same layers
     assert weights_sha256(one_way) == weights_sha256(other_way) != in_float32
 
-    strided = nn.Module()  # review F60: one element, counted as contiguous, but with a stride of 2
+    strided = nn.Module()  # one element, counted as contiguous, but with a stride of 2
     strided.register_buffer("values", torch.arange(8, dtype=torch.float32)[::2][:1])
     dense = nn.Module()
     dense.register_buffer("values", torch.zeros(1))
@@ -561,7 +560,7 @@ def test_the_weights_hash_works_for_every_data_type_and_ignores_creation_order()
 
 
 def test_the_hiera_encoder_records_the_weights_it_loaded(tmp_path: Path):
-    """Review B(b): the hash identifies the loaded backbone, whatever the random start of the adapter."""
+    """The hash identifies the loaded backbone, whatever the random start of the adapter."""
     state = dict(HieraBackbone().state_dict())
     path = tmp_path / "hiera.pth"
     torch.save(state, path)
@@ -655,7 +654,7 @@ def _decoder_inputs(num_views: int, num_rays: int = 3, num_samples: int = 10) ->
     return torch.randn(*shape, 8), torch.randn(*shape, 3), torch.randn(*shape, 3)
 
 
-def test_the_transformer_decoder_predicts_a_colour_and_density_per_sample():
+def test_the_transformer_decoder_predicts_a_color_and_density_per_sample():
     with torch.no_grad():
         rgb, density = _small_decoder()(*_decoder_inputs(num_views=2))
 
@@ -819,7 +818,7 @@ def test_the_tiny_test_model_works_with_the_transformer_decoder_too():
     ids=["convnextv2_mlp", "hiera_mlp", "convnextv2_transformer", "hiera_transformer"],
 )
 def test_the_new_fusion_layer_learns_at_the_base_rate_in_every_model(model: dict):
-    """Review B(a): a lower rate for the pretrained encoder must not slow down its randomly started 1x1 layer."""
+    """A lower rate for the pretrained encoder must not slow down its randomly started 1x1 layer."""
     from scene_recon.config import OptimizationSettings
     from scene_recon.optim import build_optimizer_and_scheduler
 
@@ -852,7 +851,7 @@ def _same_weights(first: nn.Module, second: nn.Module) -> bool:
 
 @pytest.mark.parametrize("decoder", [_MLP, _TRANSFORMER], ids=["mlp", "transformer"])
 def test_a_decoder_starts_the_same_whichever_encoder_is_built_before_it(decoder: dict):
-    """Review F8: in the encoder ablation the runs differ only in their encoder, also before the first step."""
+    """In the encoder ablation the runs differ only in their encoder, also before the first step."""
     after_convnext = _built_at_seed({"name": "pixel_aligned_nerf", "encoder": _CONVNEXT, "decoder": decoder}, seed=0)
     after_hiera = _built_at_seed({"name": "pixel_aligned_nerf", "encoder": _SMALL_HIERA, "decoder": decoder}, seed=0)
     other_seed = _built_at_seed({"name": "pixel_aligned_nerf", "encoder": _CONVNEXT, "decoder": decoder}, seed=1)
@@ -863,7 +862,7 @@ def test_a_decoder_starts_the_same_whichever_encoder_is_built_before_it(decoder:
 
 @pytest.mark.parametrize("encoder", [_CONVNEXT, _SMALL_HIERA], ids=["convnextv2", "hiera"])
 def test_an_encoder_starts_the_same_whichever_decoder_follows_it(encoder: dict):
-    """Review F43: the MLP and transformer models of one encoder differ in the decoder, not in the encoder's start."""
+    """The MLP and transformer models of one encoder differ in the decoder, not in the encoder's start."""
     with_mlp = _built_at_seed({"name": "pixel_aligned_nerf", "encoder": encoder, "decoder": _MLP}, seed=0)
     with_transformer = _built_at_seed({"name": "pixel_aligned_nerf", "encoder": encoder, "decoder": _TRANSFORMER}, seed=0)
 

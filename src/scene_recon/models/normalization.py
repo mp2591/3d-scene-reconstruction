@@ -1,9 +1,9 @@
-"""Input normalisation for image encoders.
+"""Input normalization for image encoders.
 
 The pipeline gives every model exactly the same images: RGB with values in
 [0, 1]. That is what keeps the comparison fair. A pretrained encoder,
-however, only works as intended on inputs normalised the way it was
-pretrained, which differs between backbones. So each encoder normalises its
+however, only works as intended on inputs normalized the way it was
+pretrained, which differs between backbones. So each encoder normalizes its
 own input, as the first thing in its ``forward``, using this module:
 
     class MyEncoder(nn.Module):
@@ -40,7 +40,7 @@ NORMALIZATIONS: dict[str, tuple[tuple[float, float, float], tuple[float, float, 
 
 
 class InputNormalization(nn.Module):
-    """Computes ``(images - mean) / std`` per colour channel."""
+    """Computes ``(images - mean) / std`` per color channel."""
 
     def __init__(self, name: str) -> None:
         """

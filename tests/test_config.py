@@ -48,7 +48,7 @@ def _named_components(node, section=None):
     "path", sorted(CONFIG_DIR.rglob("*.yaml")), ids=lambda path: str(path.relative_to(CONFIG_DIR))
 )
 def test_every_component_a_shipped_config_names_is_registered(path: Path):
-    """A renamed or misspelt component fails here, not in the preflight of a long suite."""
+    """A renamed or misspelled component fails here, not in the preflight of a long suite."""
     named = list(_named_components(yaml.safe_load(path.read_text()) or {}))
     unknown = [f"{section}: {name}" for section, name in named if name not in _REGISTRY_OF_SECTION[section].names()]
 
@@ -138,7 +138,7 @@ def test_command_line_overrides_are_parsed_as_yaml():
     assert config.model["decoder"]["hidden_width"] == 8
 
 
-def test_misspelt_setting_is_rejected():
+def test_misspelled_setting_is_rejected():
     with pytest.raises(ConfigError, match="batch_sise"):
         load_config(CONFIG_DIR / "smoke_test.yaml", overrides=["training.batch_sise=7"])
 

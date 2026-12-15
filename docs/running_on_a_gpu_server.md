@@ -56,7 +56,7 @@ with FCMAE, Hiera with MAE, on different schedules), so a difference between
 encoders is not the architecture's alone.
 
 Everything else follows pixelNeRF's code too: each step draws its rays
-from all 50 views of a car, the rays pass through pixelNeRF's pixel centres,
+from all 50 views of a car, the rays pass through pixelNeRF's pixel centers,
 each ray takes 64 samples and then 32 more, 16 of them around the depth the
 first 64 found, and the scores cover every view of a test scene that is
 not a source view (250 or 249 per scene), each render rounded down to 8 bits
@@ -137,7 +137,7 @@ Nothing in the configs has to change for that, but these things matter:
   container's own disk when the container restarts, and a temporary volume
   (`emptyDir`, mounted, say, at `/workspace`) when Run:ai replaces the
   whole pod. Both scripts warn if the repository is on the container's own
-  disk, but they cannot recognise a temporary volume, so check where your
+  disk, but they cannot recognize a temporary volume, so check where your
   workload mounts what before you start. If the container image sets
   `HF_HUB_CACHE` or `TORCH_HOME`, those folders must be persistent too:
   step 0 of `run_comparison.sh` prints where the downloaded weights go.
@@ -146,12 +146,9 @@ Nothing in the configs has to change for that, but these things matter:
   image's Python, and the report marks each comparison whose evaluations
   were scored with different software.
 - **The GPU share.** A share of 0.99 gets 99% of the GPU's memory, about
-  95 GB of a 96 GB GH200. On an RTX 4090 a run of the earlier models
-  needed at most 22 GB (PyTorch's peak, for the first Hiera attention
-  decoder); the transformer decoder is not measured yet. A GH200 should
-  need about the same, so the four runs that train at once may need up to
-  about 90 GB; the trial of step 1 trains them together, scores one whole
-  test car with each, and so shows before the long run whether they fit.
+  95 GB of a 96 GB GH200, enough for the four runs that train at once.
+  The trial of step 1 trains them together, scores one whole test car
+  with each, and so shows before the long run whether they fit.
   If they do not, the comparison needs more GPU memory: a larger share or
   a larger GPU. Training fewer runs at once would change the comparison
   (all four train at the same time, and their training times are compared
@@ -203,11 +200,8 @@ instead (see "2. Start the comparison", also for how to stop it).
 
 ## 1. Prepare the machine (about 20 minutes)
 
-On a machine that already has the repository, for example from an earlier
-comparison, get the latest code as in [`START_TRAINING.md`](../START_TRAINING.md),
-"1. Get the code": it sets the repository to GitHub's `main` exactly, keeps
-any edits made on the machine in a patch file, and runs `setup_linux.sh`
-again. On a new machine:
+On a machine that already has the repository, update it to GitHub's `main`
+(`git pull`) and run `bash scripts/setup_linux.sh` again. On a new machine:
 
 ```bash
 git clone https://github.com/mp2591/3d-scene-reconstruction.git

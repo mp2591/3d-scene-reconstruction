@@ -88,7 +88,7 @@ def _pad_samples(tokens: Tensor, length: int) -> Tensor:
 
 
 class LocalRayAttention(nn.Module):
-    """Attention within groups of neighbouring samples, as in Hiera's first stages.
+    """Attention within groups of neighboring samples, as in Hiera's first stages.
 
     The samples of each ray are cut into groups of ``window_size``
     consecutive samples, and each sample attends only to the samples of its
@@ -140,8 +140,8 @@ class LocalRayAttention(nn.Module):
 class PooledRayAttention(nn.Module):
     """Pooling, then attention across the whole ray, as in Hiera's later stages.
 
-    1. Pool: each pair of neighbouring samples is merged into one token by a
-       learnt linear map of the pair, halving the length of the ray (Hiera
+    1. Pool: each pair of neighboring samples is merged into one token by a
+       learned linear map of the pair, halving the length of the ray (Hiera
        pools its tokens between stages). An odd last sample is merged with
        zeros.
     2. Global attention: every merged token attends to every other merged

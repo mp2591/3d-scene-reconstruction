@@ -1,7 +1,6 @@
-"""Running a set of experiments from one suite file.
+"""Run a set of experiments from one suite file.
 
-A suite file lists runs that share most of their settings, for example the
-architectures being compared in the proposal::
+A suite file lists runs that share most of their settings::
 
     suite_name: proposal_comparison
     stages: [train, evaluate, profile]
@@ -9,69 +8,36 @@ architectures being compared in the proposal::
     common:                       # merged into every run
       base: [../base.yaml, ../data/srn_cars.yaml]
 
-    runs:                         # executed in this order
+    runs:                         # run in this order
       convnextv2_mlp:
         base: ../models/convnextv2_mlp.yaml
       hiera_transformer:
         base: ../models/hiera_transformer.yaml
-        optimization:
-          group_overrides: {encoder: {learning_rate: 1.0e-5}}
 
-``common`` and each entry of ``runs`` are ordinary config fragments: they may
-use ``base`` (paths relative to the suite file) and any config section. A
-run's config is ``common``, then the run's own fragment, then any ``--set``
-overrides from the command line. The run's key becomes its
-``experiment.run_name``, and all runs write into
-``<experiment.output_dir>/<suite_name>/``.
+A run's config is ``common``, then the run's own fragment, then any ``--set``
+overrides. The run's key becomes its ``experiment.run_name``, and all runs
+write into ``<experiment.output_dir>/<suite_name>/``.
 
-An optional ``seeds: [0, 1, 2]`` repeats every run once per seed, each in its
-own directory ``<run>/seed_<seed>/`` with ``experiment.seed`` set to that
-seed. For a given seed, all runs are still trained on identical data. The
-report then shows each run's mean and spread over its seeds (see
-``scene_recon.comparison``).
+Optional keys:
 
-An optional ``parallel_runs: 4`` trains and scores up to that many runs at
-the same time, each in a process of its own on the same GPU. Their results
-are the same as one after another. Rendering speed is not: it is measured
-afterwards, one run at a time, with the GPU to itself. Without the key, runs
-go one after another. With them in parallel, an optional
-``report_every_minutes: 30`` also rewrites the report that often while they
-train, with every run's curves so far.
+* ``seeds: [0, 1, 2]`` repeats every run once per seed, in ``<run>/seed_<seed>/``.
+* ``parallel_runs: 4`` trains and scores up to that many runs at the same
+  time, each in its own process on the same GPU. Rendering speed is measured
+  afterwards, one run at a time. ``report_every_minutes`` then also rewrites
+  the report while the runs train.
+* ``free_settings`` lists the only settings ``--set`` may change.
+* ``train_past_first_phase: true`` requires every run to train past
+  ``training.first_phase_steps``.
+* ``decay_over_budget: true`` requires a new run to have
+  ``optimization.decay_steps`` equal to ``training.num_steps``.
 
-Three optional keys keep a suite what its file says it is:
-
-* ``free_settings: [training.num_steps, ...]``: the only settings ``--set``
-  may change. A run whose other settings differ after ``--set`` from what
-  its files give is refused, and nothing starts. Without the key, ``--set``
-  may change any setting.
-* ``train_past_first_phase: true``: every run must train more steps than its
-  first phase lasts (``training.num_steps`` above
-  ``training.first_phase_steps``), so that it also trains on whole images.
-* ``decay_over_budget: true``: a run that starts training lets its learning
-  rate fall over its whole budget (``optimization.decay_steps`` equal to
-  ``training.num_steps``). A run that continues from a checkpoint keeps the
-  ``decay_steps`` it was trained with, and may train past them.
-
-A shorter trial of such a suite then needs a suite file of its own.
-
-Running a suite:
-
-1. Every run's config is built and validated. The runs must use identical
-   measurement settings (see ``scene_recon.fairness``). Then everything each
-   run's stages need is built and checked, without training: datasets,
-   loss, metrics, optimiser, and the model against the pipeline's contract.
-   A run that already has a checkpoint must ask for exactly the settings it
-   was trained with (see ``scene_recon.provenance``). Any problem stops the
-   suite here, before hours are spent on the first run.
-2. The runs are executed one after another (or ``parallel_runs`` at a
-   time), each through the requested stages. Work that is still valid is
-   skipped (see ``_run_stages``), so an interrupted suite is resumed by
-   starting it again.
-3. After every run the suite report (tables and plots) is rewritten, so
-   partial results can be inspected while later runs are still training.
-
-If a run fails, or the report cannot be written, the error is logged and the
-suite moves on to the next run.
+Before anything runs, every run's config is built and checked, including the
+model, the datasets and any existing checkpoint (see
+``scene_recon.provenance``), so problems show up before hours of training.
+Then the runs are executed. Work that is still valid is skipped, so an
+interrupted suite resumes when it is started again. The report is rewritten
+after every run. If a run fails, the error is logged and the suite moves on
+to the next run.
 """
 
 from __future__ import annotations
@@ -269,9 +235,9 @@ def run_suite(suite: Suite) -> dict[str, str]:
     if suite.parallel_runs == 1:
         report_error = _run_one_after_another(suite, suite.stages, failures)
     else:
-        # Training and scoring give the same results whatever else uses the
-        # GPU, so several runs do them at once. Rendering speed does not: it
-        # is measured afterwards, one run at a time, with the GPU to itself.
+        # Training and scoring give the same results when several runs share the
+        # GPU, so they run in parallel. Rendering speed does not, so it is measured
+        # afterwards, one run at a time.
         report_error = None
         together = [stage for stage in suite.stages if stage != "profile"]
         if together:
@@ -285,10 +251,10 @@ def run_suite(suite: Suite) -> dict[str, str]:
 
 
 def _run_one_after_another(suite: Suite, stages: list[str], failures: dict[str, str]) -> str | None:
-    """Execute ``stages`` of every run in this process, in suite order, rewriting the report after each.
+    """Run ``stages`` for every run in this process, in suite order, rewriting the report after each.
 
-    A run already in ``failures`` is skipped; a run that fails is added to it.
-    Returns the error of the last report written, if it failed.
+    Runs already in ``failures`` are skipped, and runs that fail are added to it.
+    Returns the error of the last report, if writing it failed.
     """
     report_error = None
     for position, (run_name, config) in enumerate(suite.runs.items(), start=1):
@@ -307,12 +273,11 @@ def _run_one_after_another(suite: Suite, stages: list[str], failures: dict[str, 
 
 
 def _run_in_parallel(suite: Suite, stages: list[str], failures: dict[str, str]) -> str | None:
-    """Execute ``stages`` of every run, ``suite.parallel_runs`` at a time, each in a process of its own.
+    """Run ``stages`` for every run, ``suite.parallel_runs`` at a time, each in its own process.
 
-    The report is rewritten (by this process only) after each run ends, and
-    every ``suite.report_every_minutes`` while runs go on. A run that fails
-    is added to ``failures``. Returns the error of the last report written,
-    if it failed.
+    The report is rewritten after each run ends and every
+    ``suite.report_every_minutes`` while runs are going. Runs that fail are added
+    to ``failures``. Returns the error of the last report, if writing it failed.
     """
     # A new interpreter for each run: CUDA cannot be used in a forked copy of a process that has used it.
     context = multiprocessing.get_context("spawn")
@@ -373,11 +338,10 @@ def _run_in_own_process(
     parent_pid: int,
     results: multiprocessing.connection.Connection,
 ) -> None:
-    """The work of one run, in a process started by ``_run_in_parallel``.
+    """Do the work of one run in a process started by ``_run_in_parallel``.
 
-    Its log lines go to the terminal and to the suite's log, marked with the
-    run's name. It sends ``None`` back when it succeeds, or a one-line
-    description of the error.
+    Log lines go to the terminal and to the suite log, prefixed with the run's
+    name. Sends back ``None`` on success, or a one-line description of the error.
     """
     _stop_with_parent(parent_pid)
     run_name = config.experiment.run_name
@@ -399,12 +363,10 @@ def _run_in_own_process(
 
 
 def _stop_with_parent(parent_pid: int) -> None:
-    """End this process within seconds once the process that started it has ended.
+    """End this process soon after its parent process has ended.
 
-    Otherwise a run would go on training after the suite was stopped (for
-    example with pkill), and starting the suite again would train it twice
-    at once. On Linux an orphaned process gets another parent, which is what
-    is watched for.
+    Otherwise a run would keep training after the suite was stopped, and
+    starting the suite again would train it twice at the same time.
     """
 
     def watch() -> None:
@@ -447,11 +409,10 @@ def _preflight(suite: Suite) -> None:
 
 
 def _check_decay_over_budget(config: Config) -> None:
-    """A run that starts training must let its learning rate fall over its whole budget.
+    """Check that a new run decays its learning rate over its whole budget.
 
-    A run that continues from a checkpoint is not checked here: it keeps the
-    ``decay_steps`` it was trained with (``check_run_can_start`` compares
-    them), and may train past them.
+    A run that continues from a checkpoint keeps the ``decay_steps`` it was
+    trained with, so it is not checked here.
     """
     if read_progress(RunFiles(config.run_dir).checkpoint) is not None:
         return
@@ -501,7 +462,7 @@ def _run_stages(config: Config, stages: list[str]) -> None:
 
 
 def _shared_output_dir(raw_configs: dict[str, dict[str, Any]]) -> str:
-    """The output directory all runs agree on, after overrides."""
+    """Return the output directory all runs agree on, after overrides."""
     output_dirs = {raw.get("experiment", {}).get("output_dir") for raw in raw_configs.values()}
     if None in output_dirs:
         raise ConfigError("Every run needs experiment.output_dir (usually set through base.yaml in 'common').")
@@ -526,7 +487,7 @@ def _check_suite_keys(content: Any, path: Path) -> None:
 
 
 def _checked_name(name: Any, what: str) -> str:
-    """Names become directory names, so they are restricted to safe characters."""
+    """Check that a name only uses characters that are safe in directory names."""
     if not isinstance(name, str) or not _VALID_NAME.match(name):
         raise ConfigError(
             f"Invalid {what} {name!r}: use letters, digits and the characters _ . + - "
@@ -536,7 +497,7 @@ def _checked_name(name: Any, what: str) -> str:
 
 
 def _checked_run_name(name: Any) -> str:
-    """A run name also must not be the name of one of the suite's own outputs, in any upper/lower case."""
+    """Check that a run name does not clash with the suite's own outputs (in any case)."""
     name = _checked_name(name, "run name")
     if name.lower() in SuiteFiles.reserved_names():
         raise ConfigError(
@@ -547,7 +508,7 @@ def _checked_run_name(name: Any) -> str:
 
 
 def _check_run_names_are_distinct(names: list[Any]) -> None:
-    """Run names that differ only in upper/lower case share a directory on macOS and Windows."""
+    """Check that run names do not differ only in case (they would share a directory on macOS and Windows)."""
     seen: dict[str, Any] = {}
     for name in names:
         key = str(name).lower()
@@ -560,7 +521,7 @@ def _check_run_names_are_distinct(names: list[Any]) -> None:
 
 
 def _checked_seeds(seeds: Any) -> list[int] | None:
-    """``None`` (each run uses its own experiment.seed) or a non-empty list of distinct seeds."""
+    """Check ``seeds``: ``None`` (each run uses its own ``experiment.seed``) or a non-empty list of distinct seeds."""
     if seeds is None:
         return None
     valid = (
@@ -575,7 +536,7 @@ def _checked_seeds(seeds: Any) -> list[int] | None:
 
 
 def _checked_report_every_minutes(minutes: Any) -> float | None:
-    """How often the report is rewritten while runs train in parallel: a positive number of minutes, or unset."""
+    """Check ``report_every_minutes``: a positive number of minutes, or unset."""
     if minutes is None:
         return None
     if not isinstance(minutes, (int, float)) or isinstance(minutes, bool) or not minutes > 0:
@@ -584,14 +545,14 @@ def _checked_report_every_minutes(minutes: Any) -> float | None:
 
 
 def _checked_parallel_runs(parallel_runs: Any) -> int:
-    """How many runs train and are scored at once: a whole number of at least 1."""
+    """Check ``parallel_runs``: a whole number of at least 1."""
     if not isinstance(parallel_runs, int) or isinstance(parallel_runs, bool) or parallel_runs < 1:
         raise ConfigError(f"'parallel_runs' must be a whole number of at least 1, got {parallel_runs!r}.")
     return parallel_runs
 
 
 def _checked_free_settings(settings: Any) -> list[str]:
-    """The only settings ``--set`` may change, as dotted names such as ``training.num_steps``."""
+    """Check ``free_settings``: dotted setting names such as ``training.num_steps``."""
     valid = isinstance(settings, list) and all(isinstance(name, str) and name.strip() for name in settings)
     if not valid:
         raise ConfigError(
@@ -614,11 +575,10 @@ _MISSING = object()
 def _check_only_free_settings_changed(
     free_settings: list[str], from_files: Mapping[str, Any], raw: Mapping[str, Any]
 ) -> None:
-    """Refuse a ``--set`` that changes, adds or removes a setting the suite does not list as free.
+    """Refuse a ``--set`` that changes, adds or removes a setting that is not free.
 
-    ``from_files`` is the run's config as its files give it, ``raw`` the same
-    after ``--set``. A free name also frees everything inside it, so
-    ``profiling`` would free every profiling setting.
+    ``from_files`` is the run's config from its files, and ``raw`` the same after
+    ``--set``. A free name also frees everything inside it.
     """
     before, after = flatten_settings(from_files), flatten_settings(raw)
     for name in free_settings:
@@ -649,7 +609,7 @@ def _described(value: Any) -> str:
 
 
 def _check_trains_past_first_phase(config: Config) -> None:
-    """With ``train_past_first_phase``, a run must train at least one step on whole images."""
+    """Check that a run trains at least one step on whole images (``train_past_first_phase``)."""
     steps, first_phase = config.training.num_steps, config.training.first_phase_steps
     if steps <= first_phase:
         raise ConfigError(
@@ -660,7 +620,7 @@ def _check_trains_past_first_phase(config: Config) -> None:
 
 
 def _replicates(run_name: str, seeds: list[int] | None) -> list[tuple[str, int | None]]:
-    """The keys a run is executed under: its name, or one ``<name>/seed_<seed>`` per seed."""
+    """Return the keys a run is executed under: its name, or one ``<name>/seed_<seed>`` per seed."""
     if seeds is None:
         return [(run_name, None)]
     return [(f"{run_name}/seed_{seed}", seed) for seed in seeds]

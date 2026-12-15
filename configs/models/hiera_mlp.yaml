@@ -1,7 +1,7 @@
 # The pixelNeRF-style model of convnextv2_mlp.yaml with Hiera-T as its
 # encoder, so that only the encoder differs between the two (the encoder
-# ablation of the proposal). hiera_transformer.yaml builds on this file, so
-# the two share this encoder section.
+# ablation). hiera_transformer.yaml builds on this file, so the two share
+# this encoder section.
 
 base: convnextv2_mlp.yaml
 

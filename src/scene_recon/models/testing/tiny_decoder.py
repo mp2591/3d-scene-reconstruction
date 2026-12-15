@@ -12,12 +12,12 @@ from scene_recon.registry import DECODERS
 
 @DECODERS.register("tiny_pooled_mlp")
 class TinyPooledMLPDecoder(nn.Module):
-    """Predicts colour and density for a point from its per-view observations.
+    """Predicts color and density for a point from its per-view observations.
 
     Follows the outline of the pixelNeRF decoder at a fraction of the size:
     one MLP processes each source view's observation independently, the
     results are averaged over views, and a second MLP turns the average into
-    colour and density. Averaging is what lets the same weights handle any
+    color and density. Averaging is what lets the same weights handle any
     number of source views.
     """
 

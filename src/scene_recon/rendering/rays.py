@@ -17,7 +17,7 @@ def sample_training_rays(
     generator: torch.Generator,
     object_box_background: Sequence[float] | None = None,
 ) -> tuple[RayBundle, Tensor]:
-    """Pick random pixels from random views and return their rays and colours.
+    """Pick random pixels from random views and return their rays and colors.
 
     Rays are drawn uniformly from all pixels of all given views, or, with
     ``object_box_background``, uniformly from the smallest box around each
@@ -27,11 +27,11 @@ def sample_training_rays(
         views: B scenes with N views each.
         rays_per_scene: Number of rays R to draw from each scene.
         generator: CPU generator the pixel choices are drawn from.
-        object_box_background: The images' background colour (RGB in [0, 1]),
+        object_box_background: The images' background color (RGB in [0, 1]),
             to draw rays only from the box around the object; ``None`` for the whole image.
 
     Returns:
-        The rays, and the ground-truth colours of their pixels with shape (B, R, 3).
+        The rays, and the ground-truth colors of their pixels with shape (B, R, 3).
     """
     batch_size, num_views = views.num_scenes, views.num_views
     height, width = views.image_size
@@ -55,7 +55,7 @@ def sample_training_rays(
         camera_to_world=views.cameras.camera_to_world[scene_index, view_index],
         intrinsics=views.cameras.intrinsics[scene_index, view_index],
     )
-    pixels = torch.stack([pixel_x, pixel_y], dim=-1) + 0.5  # integer index -> pixel centre
+    pixels = torch.stack([pixel_x, pixel_y], dim=-1) + 0.5  # integer index -> pixel center
     origins, directions = rays_through_pixels(cameras, pixels)
 
     target_rgb = views.images[scene_index, view_index, :, pixel_y, pixel_x]  # (B, R, 3)
@@ -70,13 +70,13 @@ def object_boxes(images: Tensor, background: Sequence[float]) -> tuple[tuple[Ten
     """The smallest box around the object in each image.
 
     A pixel belongs to the object if every one of its channels differs from
-    the background colour. This is pixelNeRF's rule for SRN (a pixel is
-    foreground if none of its channels is 255): a pale grey edge pixel
+    the background color. This is pixelNeRF's rule for SRN (a pixel is
+    foreground if none of its channels is 255): a pale gray edge pixel
     counts, a pixel with one channel at the background's value does not.
 
     Args:
         images: Shape (B, N, 3, H, W), values in [0, 1].
-        background: The background colour, RGB in [0, 1].
+        background: The background color, RGB in [0, 1].
 
     Returns:
         ``((left, right), (top, bottom))``: the first and last column and row
@@ -84,8 +84,8 @@ def object_boxes(images: Tensor, background: Sequence[float]) -> tuple[tuple[Ten
         object gets the whole image as its box.
     """
     height, width = images.shape[-2:]
-    colour = torch.tensor(background, dtype=images.dtype, device=images.device)[:, None, None]
-    is_object = ((images - colour).abs() > OBJECT_TOLERANCE).all(dim=-3)  # (B, N, H, W)
+    color = torch.tensor(background, dtype=images.dtype, device=images.device)[:, None, None]
+    is_object = ((images - color).abs() > OBJECT_TOLERANCE).all(dim=-3)  # (B, N, H, W)
 
     def first_and_last(has_object: Tensor, size: int) -> tuple[Tensor, Tensor]:
         found = has_object.any(dim=-1)

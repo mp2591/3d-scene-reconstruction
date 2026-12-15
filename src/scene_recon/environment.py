@@ -1,7 +1,6 @@
-"""The software and hardware a result was produced with.
+"""Record the software and hardware a result was produced with.
 
-Recorded in every checkpoint, evaluation and profile, so that a number can
-always be traced back to the code and machine that produced it.
+This record is saved in every checkpoint, evaluation and profile.
 """
 
 from __future__ import annotations
@@ -25,10 +24,10 @@ logger = logging.getLogger(__name__)
 
 @functools.lru_cache(maxsize=1)
 def environment() -> dict[str, Any]:
-    """Versions, source revision and hardware of the current process."""
+    """Return the versions, source revision and hardware of the current process."""
     return {
         "python": platform.python_version(),
-        "torch": str(torch.__version__),  # a str subclass that restricted loading would reject
+        "torch": str(torch.__version__),  # a str subclass, which weights_only loading would reject
         "timm": package_version("timm"),  # implements the ConvNeXt V2 encoder
         "lpips": package_version("lpips"),  # implements the LPIPS metric
         "cuda": torch.version.cuda,
@@ -39,41 +38,33 @@ def environment() -> dict[str, Any]:
 
 
 PACKAGE_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-"""A normalised Python package name (PEP 503): lower case, so it never takes a capitalised label."""
+"""Pattern for a normalized package name (PEP 503, lower case)."""
 
 
 def is_valid_package(name, version) -> bool:
-    """Whether a name and version can stand in a software record: a normalised name, a version without spaces.
+    """Return whether a package name and version can be used in a software record.
 
-    The version rule is kept loose on purpose: a strict version grammar would
-    turn real installations with unusual version strings into unknowns.
+    The name must be normalized and the version must not contain spaces. The
+    version check is loose on purpose, so unusual version strings are accepted.
     """
     valid_name = isinstance(name, str) and PACKAGE_NAME.fullmatch(name) is not None
     return valid_name and isinstance(version, str) and re.fullmatch(r"\S+", version) is not None
 
 
 def evaluation_software(device: torch.device) -> dict[str, Any]:
-    """The software and device of an evaluation, saved with it so that the suite report can compare runs.
+    """Describe the software and device used for an evaluation.
 
-    Two evaluations count as made with the same software when these records
-    are identical (see ``scene_recon.report``). That covers exactly the
-    fields below. Not covered: two builds of a package that carry the same
-    version number, the GPU driver, the operating system, and the source
-    revision (a change of the code that alters results raises
-    ``COMPATIBILITY_VERSION`` instead).
-
-    Every installed package is listed, not only those known to matter, so a
-    package a new model or metric brings along is covered without anyone
-    having to name it.
+    The suite report treats two evaluations as made with the same software only
+    if these records are identical. The record does not cover the GPU driver,
+    the operating system or the source code (code changes that affect results
+    increase ``COMPATIBILITY_VERSION`` instead).
 
     Returns:
-        ``python``: its version; ``cuda``: the CUDA version PyTorch was
-        built with (``"none"`` without); ``device_type``: ``cuda``, ``cpu``,
-        ...; ``device``: the device's model (see ``device_model``), or
-        ``None`` if it cannot be named; ``packages``: every installed
-        package and its version by normalised name (``scikit-image``,
-        ``torch``), or ``None`` if the metadata of a package cannot be read.
-        The report never takes a record with ``None`` for the same software.
+        A dict with ``python`` (its version), ``cuda`` (the CUDA version PyTorch
+        was built with, or ``"none"``), ``device_type`` (``cuda``, ``cpu``, ...),
+        ``device`` (see ``device_model``, or ``None``) and ``packages`` (every
+        installed package and its version by normalized name, or ``None`` if
+        some package metadata cannot be read).
     """
     return {
         "python": platform.python_version(),
@@ -85,13 +76,11 @@ def evaluation_software(device: torch.device) -> dict[str, Any]:
 
 
 def installed_packages() -> dict[str, str] | None:
-    """Every installed Python package and its version, by normalised name, sorted.
+    """Return every installed package and its version, by normalized name, sorted.
 
-    If a package is installed twice, the copy Python imports (the first on
-    the search path) is listed. ``None``, with a warning, if the metadata
-    of an installed package cannot be read or has no valid name or version
-    (``is_valid_package``; the warning names the package's folder), or if
-    the installed packages cannot be listed at all.
+    If a package is installed twice, the copy Python would import is listed.
+    Returns ``None`` (with a warning) if a package's metadata cannot be read or
+    is invalid, or if the packages cannot be listed.
     """
     packages: dict[str, str] = {}
     try:
@@ -111,8 +100,8 @@ def installed_packages() -> dict[str, str] | None:
             return dict(sorted(packages.items()))
         try:
             name, version = distribution.metadata["Name"], distribution.version
-            normalised = re.sub(r"[-_.]+", "-", name).lower() if isinstance(name, str) else name
-            if not is_valid_package(normalised, version):
+            normalized = re.sub(r"[-_.]+", "-", name).lower() if isinstance(name, str) else name
+            if not is_valid_package(normalized, version):
                 raise ValueError(f"no valid name or version (name {name!r}, version {version!r})")
         except Exception as error:  # any damage: an unreadable file, not UTF-8, a broken archive, a missing field
             logger.warning(
@@ -123,15 +112,15 @@ def installed_packages() -> dict[str, str] | None:
                 error,
             )
             return None
-        packages.setdefault(normalised, version)
+        packages.setdefault(normalized, version)
 
 
 _NO_MORE_PACKAGES = object()
-"""Marks the end of the list of installed packages (a broken package finder may list ``None``)."""
+"""Marks the end of the package list (a broken package finder may return ``None``)."""
 
 
 def _metadata_folder(distribution: Any) -> str:
-    """Where an installed package's metadata lies, for a warning; never raises."""
+    """Return the folder of a package's metadata, for warnings. Never raises."""
     try:
         return str(getattr(distribution, "_path", "an unknown folder"))
     except Exception:
@@ -148,12 +137,11 @@ def _warn_packages_cannot_be_listed(error: Exception) -> None:
 
 
 def device_model(device: torch.device) -> str | None:
-    """The model of the device scores are computed on, or ``None`` if it cannot be named.
+    """Return the model name of the device scores are computed on, or ``None``.
 
-    The model of an NVIDIA GPU, or of the CPU as the operating system
-    reports it, followed on the CPU by the number of threads PyTorch uses
-    (how a sum is split between threads can change its last digits). Other
-    accelerators are not named.
+    For an NVIDIA GPU this is the GPU name. On a CPU it is the CPU name plus the
+    number of PyTorch threads, since the thread count can change the last digits
+    of a sum.
     """
     if device.type == "cuda":
         return torch.cuda.get_device_name(device) if torch.cuda.is_available() else None
@@ -165,7 +153,7 @@ def device_model(device: torch.device) -> str | None:
 
 @functools.lru_cache(maxsize=1)
 def cpu_model() -> str | None:
-    """The CPU's model name as the operating system reports it, or ``None`` if it cannot be read."""
+    """Return the CPU model name reported by the operating system, or ``None``."""
     try:
         if sys.platform == "win32":
             import winreg
@@ -185,10 +173,7 @@ def cpu_model() -> str | None:
 
 
 def device_description(device: torch.device) -> dict[str, Any]:
-    """What a speed measurement depends on: the device, its model, the software and the CPU threads.
-
-    The software is PyTorch and ``timm``, whose code runs the ConvNeXt V2 encoder.
-    """
+    """Describe what a speed measurement depends on: the device, its model, PyTorch, ``timm`` and the CPU threads."""
     if device.type == "cuda":
         name = torch.cuda.get_device_name(device) if torch.cuda.is_available() else "CUDA not available"
     else:
@@ -197,33 +182,30 @@ def device_description(device: torch.device) -> dict[str, Any]:
 
 
 def package_version(name: str) -> str | None:
-    """The installed version of a Python package, or ``None`` if it is not installed or its metadata cannot be read."""
+    """Return the installed version of a package, or ``None`` if it is missing or unreadable."""
     try:
         return importlib.metadata.version(name)
     except importlib.metadata.PackageNotFoundError:
         return None
-    except Exception as error:  # damaged metadata must not stop the work whose environment is recorded
+    except Exception as error:  # broken metadata should never stop the actual work
         logger.warning("The version of %s cannot be read (%s: %s).", name, type(error).__name__, error)
         return None
 
 
 UNREADABLE_VERSION = "unreadable"
-"""What ``loaded_version`` gives for a package that is installed but whose version cannot be read."""
+"""Returned by ``loaded_version`` for a package whose version cannot be read."""
 
 
 def loaded_version(name: str) -> str | None:
-    """The version of a package's code, for a record that decides whether a saved result is reused.
+    """Return the version of a package's code.
 
-    Read from the package's metadata or, if that is damaged, from the
-    ``__version__`` of the module itself, so that damaged metadata does not
-    hide an update. ``None`` if the package is not installed;
-    ``UNREADABLE_VERSION`` if it is installed but neither can be read.
-    ``profile_status`` never reuses a speed measured while the version of
-    ``timm`` is unreadable.
+    The version is read from the package metadata, or from the module's
+    ``__version__`` if the metadata is damaged. Returns ``None`` if the package is
+    not installed, and ``UNREADABLE_VERSION`` if neither can be read.
     """
     try:
         version = importlib.metadata.version(name)
-    except Exception:  # not installed, or its metadata is damaged: the module itself is asked next
+    except Exception:  # not installed or damaged metadata, so try the module itself
         version = None
     if isinstance(version, str) and version.strip():
         return version
@@ -241,7 +223,7 @@ def loaded_version(name: str) -> str | None:
 
 
 def _source_revision() -> dict[str, Any]:
-    """The git commit of this code base, and whether it had uncommitted changes."""
+    """Return the git commit of the code and whether it had uncommitted changes."""
     package_dir = Path(__file__).parent
 
     def git(*arguments: str) -> str | None:

@@ -58,9 +58,9 @@ def write_srn_scene(
     calibrated_size: int | None = None,
     focal: float = 131.25,
 ) -> None:
-    """Create a scene in the on-disk layout of ShapeNet-SRN, with recognisable content.
+    """Create a scene in the on-disk layout of ShapeNet-SRN, with recognizable content.
 
-    Image ``view`` is filled with the grey level ``view * 10``, camera ``view``
+    Image ``view`` is filled with the gray level ``view * 10``, camera ``view``
     sits at x = ``view``. PNGs are stored uncompressed, so replacing an image
     with other pixels of the same size keeps the file size (as some tests need).
     """
@@ -72,14 +72,14 @@ def write_srn_scene(
         f"{focal} {center} {center} 0.\n0. 0. 0.\n1.\n{calibrated_size} {calibrated_size}\n"
     )
     for view in range(num_views):
-        write_srn_image(scene_dir / "rgb" / f"{view:06d}.png", image_size, grey_level=view * 10)
+        write_srn_image(scene_dir / "rgb" / f"{view:06d}.png", image_size, gray_level=view * 10)
         pose = np.eye(4)
         pose[0, 3] = view
         (scene_dir / "pose" / f"{view:06d}.txt").write_text(" ".join(f"{value:.1f}" for value in pose.flatten()))
 
 
-def write_srn_image(path: Path, image_size: int, grey_level: int) -> None:
-    pixels = np.full((image_size, image_size, 3), grey_level, dtype=np.uint8)
+def write_srn_image(path: Path, image_size: int, gray_level: int) -> None:
+    pixels = np.full((image_size, image_size, 3), gray_level, dtype=np.uint8)
     Image.fromarray(pixels).save(path, compress_level=0)
 
 

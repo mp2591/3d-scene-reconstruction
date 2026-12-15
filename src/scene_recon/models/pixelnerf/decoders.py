@@ -33,7 +33,7 @@ class ResnetBlock(nn.Module):
 
 @DECODERS.register("pixelnerf_mlp")
 class PixelNeRFDecoder(nn.Module):
-    """Predicts colour and density for a 3D point from what each source view shows.
+    """Predicts color and density for a 3D point from what each source view shows.
 
     Each view goes through a few ResNet blocks on its own. The views are then
     averaged, so any number of views works, and more blocks follow. This is a

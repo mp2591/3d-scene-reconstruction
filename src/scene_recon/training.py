@@ -1,22 +1,18 @@
 """The training loop.
 
-One optimisation step:
+One optimization step:
 
-1. Load a batch of scenes, a few random views each.
+1. Load a batch of scenes with a few random views each.
 2. Pick some of those views as the model's input (the source views).
 3. Sample random pixels from all loaded views and cast rays through them.
-4. Encode the source views, render the rays, compare with the true pixel colours.
+4. Encode the source views, render the rays and compare with the true colors.
 5. Back-propagate and update the weights.
 
-Every random choice in steps 1 to 4 comes from the ``TrainingSchedule``, which
-derives it from the seed and the step number alone. Every model trained with
-the same seed therefore sees exactly the same data, step by step, and a
-resumed run continues exactly where it stopped. PyTorch's global random
-generator is left to the model (weight initialisation, dropout, ...).
-
-Progress is logged to the console and to TensorBoard, the model is validated
-on a few held-out scenes at regular intervals, and checkpoints allow an
-interrupted run to be resumed exactly where it stopped.
+All random choices in steps 1 to 4 come from the ``TrainingSchedule``, which
+derives them from the seed and the step number only. So every model trained
+with the same seed sees the same data, and a resumed run continues exactly
+where it stopped. PyTorch's global generator is left to the model (weight
+initialization, dropout).
 """
 
 from __future__ import annotations
@@ -102,8 +98,7 @@ class Trainer:
         self.checkpoint_path = self.files.checkpoint
         self.progress = TrainingProgress()
         if resume:
-            # Continuing with other training settings would leave weights that
-            # no config describes; only e.g. the step budget may change.
+            # Only settings such as the step budget may change when a run continues.
             check_checkpoint_matches_config(self.checkpoint_path, config)
             check_training_data_unchanged(self.checkpoint_path, self.train_scenes)
             self.progress = load_checkpoint(self.checkpoint_path, self.model, self.optimizer, self.scheduler)
@@ -122,7 +117,7 @@ class Trainer:
         self.writer = SummaryWriter(str(self.files.tensorboard))
 
     def train(self) -> None:
-        """Run optimisation steps until ``training.num_steps`` is reached."""
+        """Run optimization steps until ``training.num_steps`` is reached."""
         settings = self.config.training
         batches = training_batches(self.schedule, start_step=self.progress.step, num_workers=settings.num_workers)
         logger.info("Training on %s for %d steps", self.device, settings.num_steps)
@@ -152,12 +147,11 @@ class Trainer:
         logger.info("Finished after %.2f training hours", self.progress.training_seconds / 3600)
 
     def seconds_per_step(self, warmup_steps: int, timed_steps: int) -> float:
-        """How long an optimisation step takes on this machine, timed as ``train`` counts training hours.
+        """Measure how long an optimization step takes on this machine.
 
-        Trains the model in memory from the run's current step and saves
-        nothing, so it is for estimates only (``scene_recon.time_estimate``).
-        The first ``warmup_steps`` are not timed: they start the loading
-        processes and let the GPU pick its kernels.
+        The model is trained in memory from the run's current step and nothing is
+        saved, so this is only for estimates (``scene_recon.time_estimate``). The
+        first ``warmup_steps`` are not timed.
         """
         first = self.progress.step
         batches = training_batches(self.schedule, start_step=first, num_workers=self.config.training.num_workers)
@@ -173,12 +167,12 @@ class Trainer:
             batches.close()
 
     def _wait_for_gpu(self) -> None:
-        """Block until the GPU has finished the work queued so far, so that a timer stops after it."""
+        """Wait until the GPU has finished all queued work, so a timer stops after it."""
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
 
     def _training_step(self, batch: SceneViews, step: int) -> dict[str, float]:
-        """Perform optimisation step number ``step`` (counted from 0) and return the scalars worth logging."""
+        """Run optimization step ``step`` (counted from 0) and return the values to log."""
         self.model.train()
 
         source_views = batch.select_views(self.schedule.source_view_indices(step))
@@ -268,7 +262,7 @@ class Trainer:
 
 
 def check_training_settings(config: Config, validation_scenes: SceneDataset) -> None:
-    """Catch training settings that cannot work, before any time is spent on training.
+    """Catch training settings that cannot work before any training starts.
 
     Raises:
         ConfigError: Describing the first problem found.

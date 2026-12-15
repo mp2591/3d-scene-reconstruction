@@ -72,7 +72,7 @@ def test_directions_rotate_like_points_without_translation():
     assert torch.allclose(rotated, expected, atol=1e-6)
 
 
-def test_feature_lookup_at_pixel_centres_returns_the_exact_values():
+def test_feature_lookup_at_pixel_centers_returns_the_exact_values():
     feature_maps = torch.rand(1, 1, 3, IMAGE_SIZE, IMAGE_SIZE)
     pixels = pixel_centers(IMAGE_SIZE, IMAGE_SIZE)[None, None]
 
@@ -86,8 +86,8 @@ def test_feature_lookup_works_on_downsampled_feature_maps():
     # A feature map that stores the x coordinate at half resolution: looking
     # it up at any image pixel must interpolate to that pixel's x coordinate.
     half_size = IMAGE_SIZE // 2
-    x_of_feature_centres = (torch.arange(half_size) + 0.5) * 2.0
-    feature_maps = x_of_feature_centres.expand(1, 1, 1, half_size, half_size)
+    x_of_feature_centers = (torch.arange(half_size) + 0.5) * 2.0
+    feature_maps = x_of_feature_centers.expand(1, 1, 1, half_size, half_size)
     pixels = torch.tensor([[[[3.0, 2.0], [4.5, 6.0]]]])
 
     sampled = sample_features_at_pixels(feature_maps, pixels, (IMAGE_SIZE, IMAGE_SIZE))

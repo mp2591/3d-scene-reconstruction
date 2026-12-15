@@ -1,29 +1,18 @@
 """Loading and validating experiment configs.
 
-A config is a YAML file. Three features keep configs short and safe:
+A config is a YAML file. ``base: other.yaml`` (or a list of files) loads other
+files first and merges the current file on top of them. ``load_config`` can
+also apply ``"dotted.key=value"`` overrides, which the command line exposes as
+``--set``.
 
-* Inheritance. ``base: other.yaml`` loads ``other.yaml`` first (path relative
-  to the current file) and merges the current file on top of it. ``base`` may
-  also be a list of files, merged in order, which lets an experiment combine
-  e.g. the common settings, a dataset file and a model file.
-* Overrides. ``load_config(path, ["training.batch_size=8"])`` changes single
-  values without editing a file; the command line exposes this as ``--set``.
-* Validation. The pipeline's own settings are parsed into the dataclasses
-  below. A misspelt or missing key is an error, never a silent default.
-  Every value is checked against its declared type (a whole number must be a
-  whole number, ``true`` is not a number) and against the rules in
-  ``_VALUE_RULES`` and ``_check_values``, such as "at least one training step".
+The pipeline settings are parsed into the dataclasses below. Unknown or
+missing keys and values of the wrong type are errors. There are no default
+values in the code: every setting is listed in ``configs/base.yaml``.
 
-There are deliberately no default values in this file. Every setting is
-spelled out in ``configs/base.yaml``, so the YAML files are the single place
-to look when asking "what value did this run use?".
-
-Sections that describe a swappable component (``model``, ``loss`` and each
-entry of ``data``) are kept as plain dictionaries and handed to the matching
-registry, because their keys depend on which component is selected.
-
-Convention: a mapping with a ``name`` key always describes a component, and
-``name`` selects its class. Do not use ``name`` as a key for anything else.
+Sections for swappable components (``model``, ``loss`` and each entry of
+``data``) stay plain dicts and are passed to the matching registry. A mapping
+with a ``name`` key always describes a component, and ``name`` selects its
+class.
 """
 
 from __future__ import annotations
@@ -71,8 +60,9 @@ class RendererSettings:
     """Extra samples per ray for the fine pass. 0 disables the fine pass."""
 
     num_fine_depth_samples: int
-    """Of the fine samples, how many lie close to the depth the coarse pass found
-    (pixelNeRF's ``n_fine_depth``). The rest are drawn where the coarse pass found content."""
+    """Number of fine samples placed around the depth found by the coarse pass
+    (pixelNeRF's ``n_fine_depth``). The others are drawn where the coarse pass found content.
+    """
 
     fine_depth_std: float
     """Standard deviation of those samples around the depth (pixelNeRF's ``depth_std``)."""
@@ -109,7 +99,7 @@ class OptimizationSettings:
 class TrainingSettings:
     num_steps: int
     batch_size: int
-    """Scenes per optimisation step."""
+    """Scenes per optimization step."""
 
     rays_per_scene: int
     """Rays sampled from each scene per step. Rays per step = batch_size * rays_per_scene."""
@@ -121,15 +111,15 @@ class TrainingSettings:
     """Possible numbers of source views. One is picked at random for every step."""
 
     first_phase_steps: int
-    """Steps at the start of training that use the two settings below instead (pixelNeRF: 300,000; 0 = none)."""
+    """Number of steps at the start of training that use the two settings below (pixelNeRF: 300,000; 0 = none)."""
 
     first_phase_num_source_views: list[int]
     """Possible numbers of source views during the first phase. One is picked at random for every step."""
 
     first_phase_rays_in_object_box: bool
-    """During the first phase, draw rays only from the smallest box around each view's object (its
-    pixels that differ from the background colour in every channel), as pixelNeRF does: most of an
-    image is empty."""
+    """During the first phase, sample rays only from the bounding box of the object
+    (pixels that differ from the background color in every channel), as in pixelNeRF.
+    """
 
     num_workers: int
     log_every: int
@@ -180,8 +170,9 @@ class EvaluationSettings:
     """Scenes whose first rendered view is always saved, for side-by-side comparison of runs."""
 
     metric_batch_size: int
-    """Rendered views each metric scores at once, in evaluation and validation. It changes the
-    scores by rounding only; lower it if scoring runs out of GPU memory."""
+    """Number of rendered views each metric scores at once, in evaluation and validation.
+    Lower it if scoring runs out of GPU memory.
+    """
 
 
 @dataclass(frozen=True)
@@ -195,13 +186,10 @@ class ProfilingSettings:
     """Untimed renders done first, so one-off start-up costs are not counted."""
 
     min_free_gpu_memory: float
-    """Share of the GPU's memory that must stay free while rendering, or the speed is refused.
+    """Fraction of GPU memory that must stay free while rendering, or the measurement is rejected.
 
-    Some drivers (on Windows) move GPU memory to the computer's main memory
-    when the GPU is full instead of failing, and rendering gets several times
-    slower. Memory used by other programs counts too. The free memory is read
-    after each frame is queued and once all frames have run; memory another
-    program takes and releases between two readings is missed.
+    On Windows, some drivers move GPU memory to main memory when the GPU is full,
+    which makes rendering several times slower.
     """
 
 
@@ -384,11 +372,10 @@ def _parse_settings(settings_class: type, values: Mapping[str, Any], section: st
 
 
 def _convert(value: Any, expected_type: Any, where: str) -> Any:
-    """Check a value against a setting's declared type, converting where that is unambiguous.
+    """Check a value against a setting's type, converting it when that is unambiguous.
 
-    Conversions: a whole-number float such as ``4.0e+5`` becomes an int, and
-    a numeric string becomes a float (YAML reads ``1e-4``, without a decimal
-    point, as a string). Everything else must already have the right type.
+    A whole-number float such as ``4.0e+5`` becomes an int, and a numeric string
+    becomes a float (YAML reads ``1e-4`` without a decimal point as a string).
     """
     origin = get_origin(expected_type)
 
@@ -460,11 +447,7 @@ GROUP_OVERRIDE_SETTINGS = {"learning_rate": float, "warmup_steps": int}
 
 
 def _parse_group_overrides(overrides: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Check every group override with the same rules as the setting it overrides.
-
-    A learning rate must be a finite positive number and a warmup a whole
-    number of steps, zero or more; anything else is reported, all at once.
-    """
+    """Check every group override with the same rules as the setting it overrides."""
     parsed, problems = {}, []
     for group, values in overrides.items():
         where = f"optimization.group_overrides.{group}"
@@ -582,7 +565,7 @@ def _check_values(settings: dict[str, Any]) -> None:
         problems += _view_list_problems(views, f"evaluation.source_view_sets[{index}]")
     sizes = [len(views) for views in evaluation.source_view_sets]
     if len(set(sizes)) != len(sizes):
-        # Results are labelled and plotted by the number of input views, so
+        # Results are labeled and plotted by the number of input views, so
         # two sets of the same size could not be told apart.
         problems.append(
             f"evaluation.source_view_sets {evaluation.source_view_sets} has two sets with the same number of "
@@ -594,10 +577,9 @@ def _check_values(settings: dict[str, Any]) -> None:
 
 
 def _metric_list_problems(entries: list[str | dict[str, Any]], where: str) -> list[str]:
-    """A metric list must be non-empty, name every metric, and not list a metric twice.
+    """Check that a metric list is non-empty and names every metric once.
 
-    Whether the names and options fit a registered metric is checked when the
-    metrics are built (in a suite's preflight, before any training).
+    Whether the metrics exist is checked later, when they are built.
     """
     if not entries:
         return [f"{where} must name at least one metric."]
@@ -615,7 +597,7 @@ def _metric_list_problems(entries: list[str | dict[str, Any]], where: str) -> li
 
 
 def _view_list_problems(views: list[int], where: str) -> list[str]:
-    """A list of view indices must be non-empty, non-negative and free of repeats."""
+    """Check that a list of view indices is non-empty, non-negative and has no repeats."""
     if not views:
         return [f"{where} must contain at least one view index."]
     problems = []
@@ -642,8 +624,8 @@ def flatten_settings(mapping: Mapping[str, Any], prefix: str = "") -> dict[str, 
 
 
 def setting_in_sections(setting: str, sections: Sequence[str]) -> bool:
-    """Whether a dotted setting name is one of ``sections`` or lies inside one of them.
+    """Return whether a dotted setting name is one of ``sections`` or inside one of them.
 
-    Example: ``"data.test.split_dir"`` is in ``("data.test",)``; ``"data.train"`` is not.
+    For example, ``"data.test.split_dir"`` is in ``("data.test",)``, but ``"data.train"`` is not.
     """
     return any(setting == section or setting.startswith(section + ".") for section in sections)

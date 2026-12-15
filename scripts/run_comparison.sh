@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the whole comparison of the proposal from start to finish, without
+# Runs the whole comparison from start to finish, without
 # anyone having to step in (docs/running_on_a_gpu_server.md). Prepare the
 # machine with scripts/setup_linux.sh first, then, inside tmux:
 #

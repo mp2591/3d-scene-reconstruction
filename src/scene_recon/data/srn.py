@@ -11,12 +11,10 @@ Expected layout of one split directory, e.g. ``cars_train/``::
 with the line ``height width``. Each pose file holds the 16 numbers of a
 row-major 4x4 camera-to-world matrix in the OpenCV convention.
 
-Pixel convention. The pipeline places the centre of pixel (column i, row j)
+Pixel convention. The pipeline places the center of pixel (column i, row j)
 at image coordinates (i + 0.5, j + 0.5). The original SRN and pixelNeRF code
-instead reads these intrinsics with the centre of pixel (i, j) at (i, j),
-which differs by half a pixel (about 0.3 degrees for SRN Cars). Which one
-matches how the images were rendered can only be settled on real data, so
-the choice is an explicit setting, ``pixel_centers``:
+puts it at (i, j) instead, half a pixel away (about 0.3 degrees for SRN
+Cars). The setting ``pixel_centers`` chooses how the intrinsics are read:
 
 * ``"half_integer"``: the intrinsics are used as stored.
 * ``"integer"``: the principal point is shifted by +0.5 pixel, so that the
@@ -31,14 +29,14 @@ pixelNeRF instead scales ``cx`` and then keeps integer pixel coordinates,
 which is ``cx * scale + 0.5`` in this pipeline's terms. The two differ by
 ``0.5 * (scale - 1)`` pixel (a quarter pixel when halving the resolution), so
 ``"integer"`` reproduces the original rays exactly only at the calibrated
-resolution. This loader keeps the continuous scaling, which is the
-geometrically consistent one for a resampled image.
+resolution. The continuous scaling is kept because it is the geometrically
+consistent one for a resampled image.
 
 ``configs/data/srn_cars.yaml`` uses ``"integer"``, so that every model is
 trained and scored on exactly the rays pixelNeRF casts.
 
-Fingerprint. ``fingerprint()`` records the number of scenes, as for every
-dataset (``SceneDataset.fingerprint``); the files are not hashed.
+``fingerprint()`` records the number of scenes, as for every dataset
+(``SceneDataset.fingerprint``); the files are not hashed.
 """
 
 from __future__ import annotations

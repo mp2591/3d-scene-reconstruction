@@ -102,7 +102,7 @@ class TestSchedule:
         before = (schedule.scene_plan(3), schedule.source_view_indices(3))
         torch.manual_seed(99)
         random.seed(99)
-        torch.rand(1000)  # e.g. a model initialising its weights
+        torch.rand(1000)  # e.g. a model initializing its weights
 
         assert (schedule.scene_plan(3), schedule.source_view_indices(3)) == before
 
@@ -228,7 +228,7 @@ def test_different_models_are_trained_on_identical_data(smoke_config: Config, mo
     data_seen_by_small = list(fingerprints)
     fingerprints.clear()
 
-    # A larger model draws far more random numbers to initialise its weights.
+    # A larger model draws far more random numbers to initialize its weights.
     Trainer(_with_decoder_width(_config(smoke_config, "large"), hidden_width=96)).train()
 
     assert len(data_seen_by_small) == smoke_config.training.num_steps
