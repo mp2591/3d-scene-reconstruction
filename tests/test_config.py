@@ -75,7 +75,7 @@ def test_model_files_write_out_every_setting_of_their_components(path: Path):
 
     An argument the enclosing model supplies (such as a decoder's
     ``num_features``) has no default and is not written in the config, so
-    this test does not ask for it (see docs/writing_a_model.md).
+    this test does not ask for it.
     """
     model = load_yaml_with_bases(path)["model"]
     missing = []
@@ -108,15 +108,6 @@ def test_the_four_comparison_models_are_two_encoders_times_two_decoders():
         assert convnext["decoder"] == hiera["decoder"]
         assert convnext["encoder"]["name"] == "convnextv2" and hiera["encoder"]["name"] == "hiera"
     assert {model["name"] for model in models.values()} == {"pixel_aligned_nerf"}
-
-
-def test_the_guides_backbone_swap_example_writes_out_the_whole_encoder_section():
-    """docs/writing_a_model.md shows hiera_mlp.yaml's encoder section, so copying it adds no false differences."""
-    guide = (CONFIG_DIR.parent / "docs" / "writing_a_model.md").read_text(encoding="utf-8")
-    example = guide.split("```yaml\nbase: convnextv2_mlp.yaml")[1].split("```")[0]
-    encoder = yaml.safe_load(example)["model"]["encoder"]
-
-    assert encoder == load_yaml_with_bases(CONFIG_DIR / "models" / "hiera_mlp.yaml")["model"]["encoder"]
 
 
 def test_child_config_overrides_its_bases():

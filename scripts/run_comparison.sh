@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the whole comparison from start to finish without anyone having to
-# step in (docs/running_on_a_gpu_server.md). Set up the machine with
+# step in (README.md, "Running on a GPU server"). Set up the machine with
 # scripts/setup_linux.sh first, then, inside tmux:
 #
 #   bash scripts/run_comparison.sh runs                  # pixelNeRF's 400,000 steps per run
@@ -57,7 +57,7 @@ if command -v flock > /dev/null; then
     exec 9> "$output/.run_comparison.lock"
     if ! flock -n 9; then
         echo "Another run_comparison.sh, or a training process it started, is still using $output." >&2
-        echo "Stop it first (see docs/running_on_a_gpu_server.md, 'Start the comparison')." >&2
+        echo "Stop it first (see README.md, 'Running on a GPU server')." >&2
         exit 1
     fi
 fi
@@ -77,7 +77,7 @@ warn_if_container_disk() {
         if [ "$(stat -f -c %T "$folder" 2> /dev/null)" = overlayfs ]; then
             echo "WARNING: $(cd "$folder" && pwd) is on the container's own disk, which is deleted when the" >&2
             echo "container stops or restarts. Put the repository and the output folder on a persistent volume" >&2
-            echo "(docs/running_on_a_gpu_server.md, 'On a Run:ai cluster')." >&2
+            echo "(see README.md, 'Running on a GPU server')." >&2
         fi
     done
 }
@@ -210,8 +210,8 @@ if [ -z "$choose_budget" ]; then
     record_budget
 fi
 
-# A run trained further than the budget (by hand, see "Time to spare at the end" in
-# docs/running_on_a_gpu_server.md) would be scored, but left out of the comparison.
+# A run trained further than the budget (by hand, with a larger training.num_steps)
+# would be scored, but left out of the comparison.
 python - "$steps" "${checkpoints[@]}" <<'EOF'
 import sys
 from pathlib import Path
@@ -228,8 +228,9 @@ if longer:
     runs = ", ".join(f"{run} ({step:,} steps)" for run, step in longer.items())
     sys.exit(
         f"Trained past this folder's budget of {steps:,} steps: {runs}. Scored now, they would be left out of the "
-        f"comparison. Train every run to {max(longer.values()):,} steps by hand instead "
-        "(docs/running_on_a_gpu_server.md, 'Time to spare at the end')."
+        f"comparison. Train every run to {max(longer.values()):,} steps by hand instead: scene-recon run-suite "
+        "--config configs/suites/proposal_comparison.yaml with --set experiment.output_dir=<this folder> "
+        f"experiment.device=cuda training.num_steps={max(longer.values())} optimization.decay_steps={steps}."
     )
 EOF
 

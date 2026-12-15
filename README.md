@@ -96,7 +96,9 @@ data/srn_cars/cars_val/
 data/srn_cars/cars_test/
 ```
 
-The paths are set in `configs/data/srn_cars.yaml`.
+The paths are set in `configs/data/srn_cars.yaml`. If Google Drive refuses the
+download (it limits how often a file can be downloaded), try again later or
+copy `data/srn_cars/` from another machine.
 
 **Preprocessing.** Nothing is done ahead of time. The loader
 (`src/scene_recon/data/srn.py`) does these steps when it reads a scene:
@@ -117,7 +119,11 @@ The paths are set in `configs/data/srn_cars.yaml`.
 
 - Hiera-T (MAE, ImageNet-1k): download
   `https://dl.fbaipublicfiles.com/hiera/mae_hiera_tiny_224.pth` (661 MB) and
-  save it as `weights/hiera_tiny_224_mae_in1k.pth`.
+  save it as `weights/hiera_tiny_224_mae_in1k.pth`. The Hiera runs also need
+  this file to be evaluated, profiled or resumed. A run stops before training
+  if the file is missing. Our Hiera-T encoder is our own re-implementation of
+  the official Hiera code. It uses the same module names, so the official
+  weights load into it.
 - ConvNeXt V2-T (FCMAE): downloaded automatically by `timm`
   (`convnextv2_tiny.fcmae`) the first time it is used.
 - The VGG network for LPIPS is downloaded automatically by the `lpips` package.
@@ -137,6 +143,12 @@ file (a group of runs) can limit which settings may be changed.
 | `scene-recon check-model` | Check that a model works with the pipeline, in a few seconds. |
 | `scene-recon run-suite` | Train, evaluate and profile several models and write a comparison report. |
 | `scene-recon estimate-time` | Time a few steps and estimate how long a suite takes for the step budgets given with `--steps`. |
+
+**Config files.** `configs/base.yaml` lists every setting with a comment. The
+other config files build on it: `base:` names the files to load first, and the
+file's own settings replace their values. `--set` changes a setting by its
+dotted key, for example `--set training.num_steps=50`. A misspelled or missing
+setting stops the run with a message that names it.
 
 **Smoke test.** This trains a tiny test model on generated spheres. It needs no
 data and takes about a minute on a CPU:
@@ -158,8 +170,8 @@ On a Linux server, `bash scripts/run_comparison.sh runs` does the same. It
 first does a short trial run and estimates how long the experiment will take.
 Our run took about 24 hours of training on a GH200, plus a few hours of
 scoring. If the run stops, start the same command again. It continues from the
-last checkpoint (saved every 5,000 steps). `docs/running_on_a_gpu_server.md` has more details on
-running it on a server.
+last checkpoint (saved every 5,000 steps). "Running on a GPU server" below has
+more details.
 
 **One model.** Each trained run saves its full config in its folder. You can
 use this config with the other commands, for example:
@@ -177,6 +189,46 @@ The model configs are in `configs/models/`:
 | Hiera-MLP | `configs/models/hiera_mlp.yaml` |
 | ConvNeXt V2-Transformer | `configs/models/convnextv2_transformer.yaml` |
 | Hiera-Transformer | `configs/models/hiera_transformer.yaml` |
+
+## Running on a GPU server
+
+`scripts/run_comparison.sh` runs the full experiment from start to end. It works
+on any Linux machine with an NVIDIA GPU. Set up the machine with
+`bash scripts/setup_linux.sh` first.
+
+- **Start.** Use an output folder that does not exist yet (here `runs`). Start
+  the script inside `tmux`, so that it keeps running when the SSH connection
+  drops:
+
+  ```bash
+  tmux new -s comparison
+  bash scripts/run_comparison.sh runs
+  ```
+
+  Without tmux, start it with
+  `nohup bash scripts/run_comparison.sh runs > /dev/null 2>&1 &`. Everything
+  the script prints is also written to `runs/run_comparison.log`.
+- **Watch.** `tail -f runs/proposal_comparison/suite.log` shows the progress.
+  `runs/proposal_comparison/summary.md` is updated every 30 minutes.
+- **Stop.** Press `Ctrl-c` in tmux. If you used nohup, list the processes with
+  `pgrep -af "run_comparison.sh|scene-recon"` and stop them with `kill`. Start
+  again only when `pgrep -f scene-recon` prints nothing.
+- **Restart.** If the machine or the script stops, run the same command again,
+  with the same folder. Finished work is kept, and training continues from the
+  last checkpoint.
+- **Fewer steps.** `bash scripts/run_comparison.sh runs 350000` trains each
+  model for 350,000 steps instead of 400,000. The number must be more than
+  300,000. With `20h` instead of a number, the script picks the largest step
+  count that it expects to finish within 20 hours. The step count can be
+  changed only before the first checkpoint, at step 5,000.
+- **Containers (for example Run:ai).** Put the repository on a persistent
+  volume. The container's own disk is deleted when the container restarts,
+  with every checkpoint on it. Also turn on large shared memory
+  (`--large-shm` in Run:ai, `--shm-size=2g` in Docker). Loading the data for
+  the four runs needs about 1.5 GB of it.
+- **Out of GPU memory while scoring.** Run the command from "The full
+  experiment" yourself, with `evaluation.metric_batch_size=10` added to
+  `--set`. Keep using this command until it finishes.
 
 ## Training settings
 
@@ -245,7 +297,6 @@ configs/                  YAML configs
   data/                   Datasets (ShapeNet-SRN Cars, synthetic spheres)
   models/                 The four models of the report, and a tiny test model
   suites/                 Groups of runs: the full experiment, its trial, a smoke test
-docs/                     More detailed documentation
 logs/                     Logs and results of our experiment
 scripts/
   setup_linux.sh          Sets up a Linux GPU machine
@@ -274,15 +325,6 @@ pytest
 
 The tests run on a CPU in a few minutes. GitHub Actions runs them on every
 push with Python 3.10 and 3.13 (`.github/workflows/tests.yml`).
-
-## More documentation
-
-- `docs/pipeline.md`: how data flows through the pipeline
-- `docs/configuration.md`: how config files are combined and checked
-- `docs/suites.md`: suite files and the comparison report
-- `docs/writing_a_model.md`: how to add a new model
-- `docs/hiera.md`: the Hiera-T encoder and the transformer decoder
-- `docs/running_on_a_gpu_server.md`: running the full experiment on a Linux server
 
 ## References
 

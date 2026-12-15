@@ -32,8 +32,8 @@ log() { echo "$(date '+%F %T') | $*"; }
 # environment, the data and the runs belong on a persistent volume.
 if [ "$(stat -f -c %T . 2> /dev/null)" = overlayfs ]; then
     echo "WARNING: $(pwd) is on the container's own disk, which is deleted when the container stops or" >&2
-    echo "restarts. Clone the repository onto a persistent volume instead (docs/running_on_a_gpu_server.md," >&2
-    echo "'On a Run:ai cluster')." >&2
+    echo "restarts. Clone the repository onto a persistent volume instead (see README.md," >&2
+    echo "'Running on a GPU server')." >&2
 fi
 
 # ---------------------------------------------------------------- 1. environment
@@ -176,4 +176,4 @@ log "Running the tests (a few minutes)"
 python -m pytest -q
 
 log "Ready. Start the comparison inside tmux with: bash scripts/run_comparison.sh runs"
-log "in an output folder that does not exist yet: if runs exists, use another name (see docs/running_on_a_gpu_server.md)"
+log "in an output folder that does not exist yet: if runs exists, use another name"

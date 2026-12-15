@@ -4,7 +4,7 @@
 #   scene-recon train --config configs/hiera_transformer_srn_cars.yaml
 #
 # The model loads the Hiera-T weights from weights/hiera_tiny_224_mae_in1k.pth
-# (set in models/hiera_mlp.yaml); docs/hiera.md says how to get them.
+# (set in models/hiera_mlp.yaml); README.md says how to get them.
 
 base:
   - base.yaml

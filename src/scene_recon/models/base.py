@@ -9,7 +9,7 @@ The pipeline treats the network as a black box with two operations:
 Everything else (ray casting, sampling points along rays, volume rendering,
 the loss, optimization, evaluation) is done by the pipeline. How a model
 splits its work between an encoder and a decoder, or whether it makes that
-split at all, is up to the model. See ``docs/writing_a_model.md``.
+split at all, is up to the model.
 """
 
 from __future__ import annotations
@@ -143,7 +143,7 @@ def build_encoder(section: Mapping[str, Any], model_name: str) -> nn.Module:
         if not hasattr(encoder, attribute):
             raise ConfigError(
                 f"The encoder '{section['name']}' has no attribute '{attribute}', which {model_name} "
-                "needs (see docs/writing_a_model.md)."
+                "needs."
             )
     if encoder.adapter is not None and not isinstance(encoder.adapter, nn.Module):
         raise ConfigError(

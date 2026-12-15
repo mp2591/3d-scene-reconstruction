@@ -1,4 +1,4 @@
-# ConvNeXt V2-T with the Hiera transformer decoder (docs/hiera.md).
+# ConvNeXt V2-T with the Hiera transformer decoder.
 #
 # convnextv2_mlp.yaml with another decoder: pixelNeRF's plan (each source
 # view alone, then the average over the views, then more blocks), with

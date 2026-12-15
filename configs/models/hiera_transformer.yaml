@@ -1,4 +1,4 @@
-# Hiera-T with the Hiera transformer decoder (docs/hiera.md).
+# Hiera-T with the Hiera transformer decoder.
 #
 # hiera_mlp.yaml with the decoder of convnextv2_transformer.yaml, so that:
 #   - hiera_transformer and convnextv2_transformer differ only in the encoder;

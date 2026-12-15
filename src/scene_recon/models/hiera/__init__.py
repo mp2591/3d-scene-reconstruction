@@ -7,5 +7,4 @@
   pixelNeRF's decoder with these blocks instead of its MLP blocks.
 
 Both plug into the ``pixel_aligned_nerf`` model, with any encoder or decoder.
-See ``docs/hiera.md``.
 """

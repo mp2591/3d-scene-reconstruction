@@ -2,11 +2,11 @@
 # combination: two encoders (ConvNeXt V2-T, Hiera-T) times two decoders
 # (pixelNeRF's MLP, the Hiera transformer decoder). All runs are trained on
 # the same data, at the same time, with the same recipe (configs/base.yaml),
-# and scored the same way (docs/suites.md). No model is tuned, and each
+# and scored the same way. No model is tuned, and each
 # encoder starts from its published pretrained weights.
 #
 # scripts/run_comparison.sh runs it after a short trial
-# (proposal_comparison_trial.yaml); see docs/running_on_a_gpu_server.md.
+# (proposal_comparison_trial.yaml); see README.md.
 # By hand, on one line:
 #
 #   scene-recon run-suite --config configs/suites/proposal_comparison.yaml --set experiment.output_dir=runs experiment.device=cuda
@@ -61,9 +61,9 @@ runs:
     base: ../models/convnextv2_mlp.yaml          # ConvNeXt V2-T, pretrained weights via timm
 
   hiera_mlp:
-    base: ../models/hiera_mlp.yaml               # Hiera-T; needs the Hiera-T weights (docs/hiera.md)
+    base: ../models/hiera_mlp.yaml               # Hiera-T; needs the Hiera-T weights (README.md)
 
-  # (2) The Hiera transformer decoder (hiera_transformer, docs/hiera.md), the
+  # (2) The Hiera transformer decoder (hiera_transformer), the
   #     same two encoders. convnextv2_transformer differs from convnextv2_mlp
   #     only in the decoder, and hiera_transformer from hiera_mlp.
   convnextv2_transformer:

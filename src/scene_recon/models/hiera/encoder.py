@@ -300,7 +300,7 @@ class HieraEncoder(nn.Module):
     ) -> None:
         """
         Args:
-            weights: Path to a Hiera checkpoint (see ``docs/hiera.md``), or
+            weights: Path to a Hiera checkpoint (see ``README.md``), or
                 ``None`` to start from random weights (tests only). Required, so
                 that leaving it out of a config cannot start from random weights
                 by accident.
@@ -461,7 +461,7 @@ def load_hiera_weights(backbone: HieraBackbone, path: str | Path) -> None:
     """
     path = Path(path)
     if not path.is_file():
-        raise ConfigError(f"Hiera weights not found: {path}. See docs/hiera.md for how to get them.")
+        raise ConfigError(f"Hiera weights not found: {path}. README.md says how to get them.")
     try:
         checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     except Exception as error:  # noqa: BLE001 - any unpickling failure gets the same advice
@@ -523,7 +523,7 @@ def _check_third_stage_ends_with_the_backbone(state: dict, backbone: HieraBackbo
     A file that stops after the backbone's last block holds no such
     evidence, so it is accepted as it is: trimming the weights of another
     variant (such as Hiera-S) to the backbone's length would hide the
-    difference. docs/hiera.md asks for complete files for this reason.
+    difference. This is why complete files are needed.
     """
     num_blocks = len(backbone.blocks)
     block_numbers = {_block_number(key) for key in state} - {None}
@@ -560,7 +560,7 @@ def _check_third_stage_ends_with_the_backbone(state: dict, backbone: HieraBackbo
             f"{num_blocks}'s attention does not show whether it starts the fourth stage, as the encoder expects, "
             "or continues the third. Save the complete state dict of the Hiera model that matches the encoder's "
             "settings with torch.save(model.state_dict(), path); for the default Hiera-T settings, the official "
-            "file in docs/hiera.md works. Do not cut the file down to fewer blocks: that would also let "
+            "file named in README.md works. Do not cut the file down to fewer blocks: that would also let "
             "the weights of a larger Hiera through."
         )
 

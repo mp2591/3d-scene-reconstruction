@@ -8,7 +8,7 @@ base: convnextv2_mlp.yaml
 model:
   encoder:                  # naming another encoder replaces the whole encoder section
     name: hiera
-    # Hiera-T MAE weights (docs/hiera.md says how to get them). A run
+    # Hiera-T MAE weights (README.md says how to get them). A run
     # stops before training if the file is missing.
     weights: weights/hiera_tiny_224_mae_in1k.pth
     num_features: 256
