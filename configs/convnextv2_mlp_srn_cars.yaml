@@ -1,0 +1,16 @@
+# ConvNeXt V2-T with the MLP decoder on ShapeNet-SRN Cars, alone. The
+# settings are the same as for this model in the full experiment
+# (suites/proposal_comparison.yaml).
+#
+#   scene-recon check-model --config configs/convnextv2_mlp_srn_cars.yaml
+#   scene-recon train --config configs/convnextv2_mlp_srn_cars.yaml
+#
+# timm downloads the ConvNeXt V2-T weights the first time they are used.
+
+base:
+  - base.yaml
+  - data/srn_cars.yaml
+  - models/convnextv2_mlp.yaml
+
+experiment:
+  run_name: convnextv2_mlp_srn_cars

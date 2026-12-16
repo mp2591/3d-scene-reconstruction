@@ -1,3 +1,4 @@
+import copy
 import inspect
 import re
 from pathlib import Path
@@ -9,15 +10,38 @@ from scene_recon.config import load_yaml_with_bases, load_config
 from scene_recon.build import build_metrics
 from scene_recon.metrics import PSNR
 from scene_recon.registry import DATASETS, DECODERS, ENCODERS, LOSSES, METRICS, MODELS, ConfigError
+from scene_recon.suite import load_suite
 
 from conftest import CONFIG_DIR
 
-RUNNABLE_CONFIGS = ["smoke_test.yaml", "srn_cars_tiny_model.yaml"]
+RUNNABLE_CONFIGS = [
+    "smoke_test.yaml",
+    "srn_cars_tiny_model.yaml",
+    "convnextv2_mlp_srn_cars.yaml",
+    "hiera_mlp_srn_cars.yaml",
+    "convnextv2_transformer_srn_cars.yaml",
+    "hiera_transformer_srn_cars.yaml",
+]
 
 
 @pytest.mark.parametrize("file_name", RUNNABLE_CONFIGS)
 def test_shipped_configs_are_valid(file_name: str):
     load_config(CONFIG_DIR / file_name)
+
+
+@pytest.mark.parametrize("run", ["convnextv2_mlp", "hiera_mlp", "convnextv2_transformer", "hiera_transformer"])
+def test_each_model_alone_has_the_settings_it_has_in_the_full_experiment(run: str):
+    """README.md says that configs/<run>_srn_cars.yaml trains the model as the full experiment does."""
+    suite = load_suite(CONFIG_DIR / "suites" / "proposal_comparison.yaml")
+    (in_suite,) = [config.raw for key, config in suite.runs.items() if key.split("/")[0] == run]
+    alone = load_config(CONFIG_DIR / f"{run}_srn_cars.yaml").raw
+
+    def without_place(raw: dict) -> dict:
+        raw = copy.deepcopy(raw)
+        del raw["experiment"]["run_name"], raw["experiment"]["output_dir"]
+        return raw
+
+    assert without_place(alone) == without_place(in_suite)
 
 
 # The registry each component section's ``name`` is looked up in.
